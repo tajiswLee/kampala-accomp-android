@@ -194,7 +194,7 @@ class Player(private val builtIn: File, library: SoundLibrary, initialSounds: Ma
         val end = s.endFrame
         val (p, ending) = pendingOf(s)
         val pk = if (now - lastPeakFrame >= rate / 2) { lastPeakFrame = now; engine.takePeaks() } else null
-        if (pk != null) android.util.Log.i("AccompLevel", "bar=$label piano=%.3f bass=%.3f pad=%.3f melody=%.3f drums=%.3f total=%.3f".format(pk[0], pk[1], pk[2], pk[3], pk[4], pk[5]))
+        if (pk != null && app.kampala.accomp.BuildConfig.DEBUG) android.util.Log.i("AccompLevel", "bar=$label piano=%.3f bass=%.3f pad=%.3f melody=%.3f drums=%.3f total=%.3f".format(pk[0], pk[1], pk[2], pk[3], pk[4], pk[5]))
         main.post {
             if (label != null) {
                 isCountingIn = label == -1

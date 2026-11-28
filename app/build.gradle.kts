@@ -1,3 +1,5 @@
+import java.util.Properties
+
 // AGP 9부터 Kotlin은 AGP에 내장(org.jetbrains.kotlin.android 플러그인을 쓰지 않음)
 plugins {
     alias(libs.plugins.android.application)
@@ -21,7 +23,23 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
+    // 정식 APK 서명: release-key/keystore.properties(git 제외, 이 맥에만). 키를 잃으면 같은 앱으로 업데이트할 수 없음(지우고 다시 설치)
+    val keyProps = rootProject.file("release-key/keystore.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+    signingConfigs {
+        if (keyProps != null) create("release") {
+            storeFile = rootProject.file(keyProps.getProperty("storeFile"))
+            storePassword = keyProps.getProperty("storePassword")
+            keyAlias = keyProps.getProperty("keyAlias")
+            keyPassword = keyProps.getProperty("keyPassword")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false // 줄이기를 하면 JNI(NativeEngine) 함수 이름이 바뀔 수 있음
+            if (keyProps != null) signingConfig = signingConfigs.getByName("release")
+        }
+    }
 }
 dependencies {
     implementation(project(":core"))

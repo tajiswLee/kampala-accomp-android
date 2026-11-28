@@ -28,6 +28,7 @@
 - 탭 실제 크기: logcat 태그 `AccompLevel`(0.5초마다)
 
 ## 시험 실행(탭·에뮬레이터)
+- 탭에는 지금 정식 APK가 깔려 있음. 디버그 APK를 깔려면 서명이 달라 먼저 지워야 함(설정·폴더 권한이 지워짐)
 - 설치 `adb install -r app/build/outputs/apk/debug/app-debug.apk`
 - 자동 재생: `adb shell am start -n app.kampala.accomp/.MainActivity --es song <곡.json> --es banks <음원폴더> --ez play true --ez countIn false --ei dynamics 2`
 - 탭 파일 위치(지금): 음원은 앱 내부 `files/SoundBanks`(YDP·MuseScore만, run-as로 넣음), 곡은 `/sdcard/Download/kampala-songs/`(곡 열기 창으로 고름)
@@ -44,6 +45,8 @@
 - TOH 음원은 개인·비상업 전용, APK에 넣지 않는다
 
 ## 진행 상황
+- 아이콘(11/29): 맥 assets/AppIcon.png(A안)에서 뽑은 적응형 아이콘(배경 그라데이션 `res/drawable/ic_launcher_background.xml`, 앞층·단색 `res/drawable-nodpi/ic_launcher_foreground.png`). 앱 이름은 맥과 같은 kampala-반주앱
+- A5(11/29): 정식 APK(`./gradlew :app:assembleRelease` → `app/build/outputs/apk/release/app-release.apk`, 약 60MB, APK 서명 v2). 서명 키 `release-key/`(git 제외, **이 맥에만 — 잃으면 같은 앱으로 업데이트 못 하고 지웠다 다시 설치**, 다른 곳에 따로 보관 권장). 시험용 실행 인자·크기 로그는 디버그 빌드에서만. 탭의 디버그 앱을 지우고 정식 APK 설치(사용자 승인). Google Drive 폴더를 곡 폴더로 고를 수 있음(사용자 확인)
 - A4(11/29): 악기 라이브러리 폴더 고르기(`audio/SoundLibrary.kt`: 앱 내부 기본 폴더 / 고른 폴더를 복사 없이 그 자리에서). 탭 `Download/kampala-SoundBanks`에 맥 음원 폴더 전체(904MB) 넣음, 사용자가 폴더 고름. TOH 콘서트 그랜드 건반으로 재생: 카운트인 뒤 건반 0.337 베이스 0.326 패드 0.088 멜로디 0.217 드럼 0.285, 전체 최대 0.800, 무음 0
 - A3(11/29): 악보 위 마디 화면 완료, 탭에서 adb로 조작 확인(마디 누르기 시작·재생 중 이동 예약·시작 지점 길게 누르기·손가락 넘김·세로 화면). 확인 못 한 것: 두 손가락 확대(adb로 못 함), 곡 폴더 고르기(시스템 창), 키보드 단축키. 악기 메뉴·설정 저장/불러오기·초기화도 같은 화면에 넣음(A4 범위 미리, 폴더 선택만 남음)
 - A2(11/28): 소리 엔진·재생기·청취 화면 완료. 시험 21개 통과, 맥 오프라인 측정·에뮬레이터 재생 확인. 탭 재생·측정·사용자 청취 확인 완료(11/29, 커밋 `1dcc661`). 남은 것: 잔향 양은 귀로 맞춰야 함(WET, reverb level), 박 타이밍 오프라인 측정

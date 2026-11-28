@@ -29,10 +29,11 @@ class MainActivity : ComponentActivity() {
         }
         val prefs = Prefs(getSharedPreferences("accomp", Context.MODE_PRIVATE))
         // 악기 라이브러리: 사용자가 고른 폴더(없으면 앱 내부 기본 폴더). banks는 시험용(adb로 폴더 경로 지정)
-        val library = intent.getStringExtra("banks")?.let { DirLibrary(File(it)) } ?: soundLibrary(this, prefs)
+        val test = BuildConfig.DEBUG // 시험용 실행 인자(banks·song·play)는 디버그 빌드에서만
+        val library = intent.getStringExtra("banks")?.takeIf { test }?.let { DirLibrary(File(it)) } ?: soundLibrary(this, prefs)
         player = Player(builtIn, library, soundChoices(prefs))
         // 시험용: adb shell am start -n app.kampala.accomp/.MainActivity --es song <곡.json 경로(그림은 같은 폴더)> [--ez play true] [--ei dynamics 0~2] [--ez countIn false]
-        val initial = intent.getStringExtra("song")?.let { FileSong(File(it)) }
+        val initial = intent.getStringExtra("song")?.takeIf { test }?.let { FileSong(File(it)) }
         setContent {
             MaterialTheme { Surface(Modifier.fillMaxSize()) { MainScreen(player, prefs, initial) } }
         }
