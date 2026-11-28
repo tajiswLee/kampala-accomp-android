@@ -1,0 +1,30 @@
+{
+  "comment": "맥(Swift)과 안드로이드(Kotlin)가 같은 음을 만드는지 비교할 진행 시나리오. at은 몇 번째 next() 직전(0부터)에 할 일인지. section -1은 마지막 구간. 곡에 cues가 없으면 cue가 든 시나리오는 건너뜀",
+  "maxSteps": 400,
+  "scenarios": [
+    {"name": "normal", "dynamics": 1, "transpose": 0, "melodyOn": true, "melodyOnly": false, "intro": false, "actions": []},
+    {"name": "soft_no_melody", "dynamics": 0, "transpose": 0, "melodyOn": false, "melodyOnly": false, "intro": false, "actions": []},
+    {"name": "full_intro_up2", "dynamics": 2, "transpose": 2, "melodyOn": true, "melodyOnly": false, "intro": true, "actions": []},
+    {"name": "melody_only_down3", "dynamics": 1, "transpose": -3, "melodyOn": false, "melodyOnly": true, "intro": false, "actions": []},
+    {"name": "start_at_section1", "dynamics": 1, "transpose": 0, "melodyOn": true, "melodyOnly": false, "intro": false,
+     "start": {"section": 1}, "actions": []},
+    {"name": "leading", "dynamics": 1, "transpose": 0, "melodyOn": true, "melodyOnly": false, "intro": false, "actions": [
+      {"at": 3, "op": "request", "section": -1, "phrase": true},
+      {"at": 9, "op": "request", "section": 1, "phrase": false},
+      {"at": 12, "op": "loop", "on": true},
+      {"at": 12, "op": "dynamics", "value": 2},
+      {"at": 24, "op": "loop", "on": false},
+      {"at": 26, "op": "request", "section": 0, "phrase": false},
+      {"at": 26, "op": "request", "section": 0, "phrase": false},
+      {"at": 27, "op": "cancel"},
+      {"at": 30, "op": "dynamics", "value": 0},
+      {"at": 34, "op": "ending"}
+    ]},
+    {"name": "cue_start", "dynamics": 2, "transpose": 0, "melodyOn": true, "melodyOnly": false, "intro": false,
+     "start": {"cue": 0}, "actions": []},
+    {"name": "cue_while_playing", "dynamics": 1, "transpose": 1, "melodyOn": true, "melodyOnly": false, "intro": false, "actions": [
+      {"at": 4, "op": "cue", "index": 0},
+      {"at": 14, "op": "ending"}
+    ]}
+  ]
+}

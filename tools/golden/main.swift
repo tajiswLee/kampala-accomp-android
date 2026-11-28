@@ -1,0 +1,105 @@
+// 맥 앱(Swift) 기준 음 목록을 뽑는다. 맥 저장소 Sources/AccompCore의 Song·Chord·Conductor·Arranger를 그대로 함께 컴파일한다.
+// 아래 Sequencer는 맥 Player.tick()·drumNotes()에서 음을 만드는 부분만 옮긴 것(사람처럼 흔들기·악기 끄기·예약 시각 제외).
+// 사용: tools/golden/make_golden.sh
+import Foundation
+
+struct Sequencer {
+    let song: Song
+    var conductor: Conductor
+    var arranger = Arranger()
+    var lastBar: Int?
+    var dynamics: Dynamics
+    var transpose: Int
+    var melodyOn: Bool
+    var melodyOnly: Bool
+
+    /// 한 걸음: (마디 번호 또는 0=엔딩, 박 수, 음 목록). 곡이 끝났으면 nil
+    mutating func step() -> (label: Int, beats: Int, events: [NoteEvent])? {
+        guard let step = conductor.next() else { return nil }
+        switch step {
+        case .bar(let number):
+            let bar = song.bar(number)
+            let accompaniment = arranger.notes(for: bar, transpose: transpose, dynamics: dynamics) + drumNotes(number, bar)
+            let melody = arranger.melody(song.melodyNotes(number), transpose: transpose)
+            let events = (melodyOnly ? [] : accompaniment) + melody.filter { melodyOn || melodyOnly || !$0.attack }
+            return (number, bar.beats, events)
+        case .partial(let number, let from):
+            let bar = song.bar(number)
+            let accompaniment = arranger.notes(for: bar, transpose: transpose, dynamics: dynamics) + drumNotes(number, bar)
+            let melody = arranger.melody(song.melodyNotes(number), transpose: transpose)
+            let all = (melodyOnly ? [] : accompaniment) + melody.filter { _ in melodyOn || melodyOnly }
+            let f = Double(from)
+            let events = all.compactMap { n -> NoteEvent? in
+                guard n.start + n.length > f + 1e-6 else { return nil }
+                var m = n
+                if m.start < f { m.length -= f - m.start; m.start = f; m.attack = true }
+                m.start -= f
+                return m
+            }
+            return (number, bar.beats - from, events)
+        case .ending:
+            let events = arranger.ending(key: song.key, transpose: transpose) + (dynamics == .soft ? [] : Arranger.drumEnding())
+            return (0, 4, events)
+        }
+    }
+
+    private mutating func drumNotes(_ number: Int, _ bar: Bar) -> [NoteEvent] {
+        defer { lastBar = number }
+        let crash = lastBar.map { song.sectionName(ofBar: $0) != song.sectionName(ofBar: number) || $0 + 1 != number } ?? false
+        let fill = conductor.isSectionEnd(number) || conductor.willJumpAfterCurrent
+        return Arranger.drums(beats: bar.beats, dynamics: dynamics, fill: fill, crash: crash)
+    }
+}
+
+func partName(_ p: NoteEvent.Part) -> String {
+    switch p { case .piano: "piano"; case .bass: "bass"; case .pad: "pad"; case .melody: "melody"; case .drums: "drums" }
+}
+
+let args = CommandLine.arguments
+let spec = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: args[1]))) as! [String: Any]
+let songURL = URL(fileURLWithPath: args[2])
+let song = try Song.load(from: songURL)
+let maxSteps = spec["maxSteps"] as! Int
+
+func sectionBar(_ k: Int) -> Int { song.sections[k < 0 ? song.sections.count + k : k].start }
+
+var outScenarios: [[String: Any]] = []
+for sc in spec["scenarios"] as! [[String: Any]] {
+    let actions = sc["actions"] as! [[String: Any]]
+    let start = sc["start"] as? [String: Any]
+    let usesCue = start?["cue"] != nil || actions.contains { $0["op"] as? String == "cue" }
+    if usesCue && (song.cues ?? []).isEmpty { continue }
+
+    var seq = Sequencer(song: song, conductor: Conductor(song: song, intro: (sc["intro"] as! Bool) && start == nil),
+                        dynamics: Dynamics(rawValue: sc["dynamics"] as! Int)!, transpose: sc["transpose"] as! Int,
+                        melodyOn: sc["melodyOn"] as! Bool, melodyOnly: sc["melodyOnly"] as! Bool)
+    if let start {
+        if let k = start["section"] as? Int { seq.conductor.request(bar: sectionBar(k), atPhraseEnd: false) }
+        if let k = start["cue"] as? Int { let cue = song.cues![k]; seq.conductor.request(bar: cue.bar, atPhraseEnd: false, fromBeat: song.startBeat(of: cue)) }
+    }
+    var steps: [[String: Any]] = []
+    for i in 0..<maxSteps {
+        for a in actions where a["at"] as! Int == i {
+            switch a["op"] as! String {
+            case "request": seq.conductor.request(bar: sectionBar(a["section"] as! Int), atPhraseEnd: a["phrase"] as! Bool)
+            case "loop": seq.conductor.loop = a["on"] as! Bool
+            case "dynamics": seq.dynamics = Dynamics(rawValue: a["value"] as! Int)!
+            case "cancel": seq.conductor.cancel()
+            case "ending": seq.conductor.requestEnding()
+            case "cue": let cue = song.cues![a["index"] as! Int]; seq.conductor.request(bar: cue.bar, atPhraseEnd: false, fromBeat: song.startBeat(of: cue))
+            default: fatalError("모르는 op")
+            }
+        }
+        guard let s = seq.step() else { break }
+        steps.append(["bar": s.label, "beats": s.beats, "events": s.events.map {
+            [partName($0.part), Int($0.note), Int($0.velocity), $0.start, $0.length, $0.attack, $0.release] as [Any]
+        }])
+    }
+    var out = sc
+    out["steps"] = steps
+    outScenarios.append(out)
+}
+let result: [String: Any] = ["song": songURL.lastPathComponent, "scenarios": outScenarios]
+let data = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
+try data.write(to: URL(fileURLWithPath: args[3]))
+print("\(songURL.lastPathComponent): 시나리오 \(outScenarios.count)개, 걸음 \(outScenarios.map { ($0["steps"] as! [Any]).count })")
