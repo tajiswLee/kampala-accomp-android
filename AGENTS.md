@@ -39,7 +39,7 @@
 - TOH 음원은 개인·비상업 전용, APK에 넣지 않는다
 
 ## 진행 상황
-- A2(11/28): 소리 엔진·재생기·청취 화면 완료. 시험 21개 통과, 맥 오프라인 측정·에뮬레이터 재생 확인. 탭 재생·측정 완료, **사용자 청취 확인 전**. 남은 것: 잔향 양은 귀로 맞춰야 함(WET, reverb level), 박 타이밍 오프라인 측정
+- A2(11/28): 소리 엔진·재생기·청취 화면 완료. 시험 21개 통과, 맥 오프라인 측정·에뮬레이터 재생 확인. 탭 재생·측정·사용자 청취 확인 완료(11/29, 커밋 `1dcc661`). 남은 것: 잔향 양은 귀로 맞춰야 함(WET, reverb level), 박 타이밍 오프라인 측정
 - A1(11/28): 핵심 로직·시험 이식 완료. `./gradlew :core:test` 19개 통과(CoreTest 18 + GoldenTest: 시나리오 44개·2,012걸음·음 55,728개가 맥과 일치). 일부러 세기 하나를 바꾸면 GoldenTest가 실패하는 것도 확인
 - 시험 실행: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :core:test`
 - `:app` 디버그 APK 빌드 성공(`./gradlew :app:assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`, 약 30MB). 탭 설치·실행은 아직 안 해 봄. SDK 경로는 `local.properties`(git 제외) 맥 Player 관련 시험 3개(기본 음원 포함·"없음" 메뉴·음원 없을 때 대체)는 A2·A4에서
