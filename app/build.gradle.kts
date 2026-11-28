@@ -12,7 +12,11 @@ android {
         targetSdk = 36   // 갤럭시탭 S9: 안드로이드 16(API 36)
         versionCode = 1
         versionName = "0.1"
+        ndk { abiFilters += "arm64-v8a" }   // 갤럭시탭 S9(arm64)만. FluidSynth .so도 arm64만 넣음
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } } // FluidSynth·Oboe가 libc++_shared.so를 씀
     }
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
+    androidResources { noCompress += "sf2" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

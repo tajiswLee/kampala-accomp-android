@@ -5,7 +5,11 @@
 
 ## 구조
 - `core/`: 순수 Kotlin(JVM). 맥 `Sources/AccompCore`의 Song·Chord·Conductor·Arranger를 그대로 옮긴 것과, 맥 `Player.tick()`의 음 만들기 부분을 옮긴 `Sequencer`. 안드로이드 없이 맥에서 시험: `./gradlew :core:test`
-- `app/`: 안드로이드 앱(Jetpack Compose). A1은 자리표시 화면만. 소리(FluidSynth, A2)·악보 화면(A3)은 다음 단계
+- `app/`: 안드로이드 앱(Jetpack Compose). 지금 화면은 A2 소리 확인용(임시), 악보 위 마디 화면은 A3
+- `app/src/main/cpp/engine.c`: 소리 엔진(C). FluidSynth 둘(악기 5채널+잔향 / 카운트인), 채널마다 크기(dB) → 잔향 → 피크 리미터(1.0) → 전체 0.8(맥 Player 경로). 사건은 샘플 시각으로 예약(단일 생산자 고리). `jni.c`가 AAudio 출력과 Kotlin 연결
+- `app/.../audio/Player.kt`: 맥 Player와 같은 이름·역할. 10ms마다 Scheduler에서 150ms 앞 사건만 엔진에 보냄
+- `core/.../Scheduler.kt`: 맥 Player.tick의 예약 계산(카운트인, 흔들기, 피아노 여리게, "없음" 빼기). `Sounds.kt`: 악기 메뉴(맥과 같은 목록, 맥 내장 자리는 GeneralUser). `Gains.kt`: 도구가 쓴 크기값
+- `tools/measure/`: 맥에서 engine.c를 FluidSynth 맥판(brew, 같은 2.6.3)으로 오프라인 렌더해 재는 도구(소리 안 남). `calibrate.py`가 음원 44개 크기를 맥 기준값에 맞춰 Gains.kt를 씀
 - `tools/golden/`: 맥 Swift 코드로 기준 음 목록을 뽑는 도구. `tools/golden/make_golden.sh`(맥 저장소를 읽기만 함) → `core/src/test/resources/golden/`
 - `core/src/test/resources/songs/`: 시험용 곡 파일 사본(Drive `songs/`에서 복사). 곡 파일 형식 기준은 맥 저장소 `skills/score-to-song/SKILL.md`
 
@@ -14,6 +18,20 @@
 - 맥 핵심 로직이 바뀌면: 맥 커밋 후 `make_golden.sh` 재실행 → Kotlin을 고쳐 `GoldenTest` 통과. 기준을 뽑은 맥 커밋은 `golden/SOURCE.txt`
 - 사람처럼 흔들기(±6ms·세기 ±6), 멜로디 켜면 피아노 -12, "없음" 악기 빼기, 예약 시각은 재생기(A2)에서 맥 Player와 같게
 
+## 소리 측정(11/28)
+- 맥 기준값(맥 앱 기본값, 「주님의 선하심」 풀·멜로디 켬, 앞 12초, 0.5초 최대값 평균): 피아노 0.31 베이스 0.35 패드 0.09 멜로디 0.23 드럼 0.29, 전체 최대 0.80
+- 안드로이드 엔진(맥 오프라인): 0.310 / 0.348 / 0.090 / 0.230 / 0.290, 전체 최대 0.778, 끊김 0. 음원 44개 모두 기준과 0.1dB 이내
+- 에뮬레이터(안드로이드 17) 실제 재생: 같은 곡 0.5초 로그 평균 피아노≈0.30 멜로디≈0.23 드럼≈0.30, 전체 최대 0.73
+- 다시 재기: 사건 뽑기 `./gradlew :core:dumpEvents "-Pargs=곡.json|출력|12.5|2|1|0"` → `clang -O2 -std=c11 -I$(brew --prefix fluid-synth)/include -L$(brew --prefix fluid-synth)/lib -lfluidsynth app/src/main/cpp/engine.c tools/measure/measure.c -o measure` → `tools/measure/calibrate.py measure 사건파일 음원폴더 GeneralUser.sf2`
+- 갤럭시탭 S9 Ultra(SM-X916N, 안드로이드 16) 실제 재생(11/28): 0.310 / 0.348 / 0.090 / 0.227 / 0.310, 전체 최대 0.743, 끊김 0, 오디오 언더런 0, 메모리(PSS) 약 336MB
+- 탭 실제 크기: logcat 태그 `AccompLevel`(0.5초마다)
+
+## 시험 실행(탭·에뮬레이터)
+- 설치 `adb install -r app/build/outputs/apk/debug/app-debug.apk`
+- 자동 재생: `adb shell am start -n app.kampala.accomp/.MainActivity --es song <곡.json> --es banks <음원폴더> --ez play true --ez countIn false --ei dynamics 2`
+- 탭 파일 위치(지금): 음원은 앱 내부 `files/SoundBanks`(YDP·MuseScore만, run-as로 넣음), 곡은 `/sdcard/Download/kampala-songs/`(곡 열기 창으로 고름)
+- 안드로이드 17 에뮬레이터에서는 adb로 `Android/data/<앱>/files`에 넣은 파일을 앱이 못 읽음(권한 거부) → `adb shell "cat 파일 | run-as app.kampala.accomp sh -c 'cat > files/…'"`로 앱 내부 폴더에 넣어 시험. 탭용 정식 방법(폴더 골라 가져오기)은 A4·A5
+
 ## 주의
 - Swift와 다르게 되기 쉬운 곳: 빈 칸 나누기(`words()`), 반올림(`roundHalfAway`), UInt8 자르기(`clampByte`), 정수 나눗셈
 - 버전(11/28 최신 안정판): Gradle 9.9.3, AGP 9.5.3(Kotlin 내장 → kotlin-android 플러그인 안 씀), Kotlin 2.4.21, Compose BOM 2026.09.00(2026.11.01은 SDK 플랫폼 37.1 이상을 요구, 이 맥은 37.0), compileSdk 37 · targetSdk 36(안드로이드 16) · minSdk 31. JDK는 Android Studio 내장(25), 결과물은 17 수준
@@ -21,6 +39,7 @@
 - TOH 음원은 개인·비상업 전용, APK에 넣지 않는다
 
 ## 진행 상황
+- A2(11/28): 소리 엔진·재생기·청취 화면 완료. 시험 21개 통과, 맥 오프라인 측정·에뮬레이터 재생 확인. 탭 재생·측정 완료, **사용자 청취 확인 전**. 남은 것: 잔향 양은 귀로 맞춰야 함(WET, reverb level), 박 타이밍 오프라인 측정
 - A1(11/28): 핵심 로직·시험 이식 완료. `./gradlew :core:test` 19개 통과(CoreTest 18 + GoldenTest: 시나리오 44개·2,012걸음·음 55,728개가 맥과 일치). 일부러 세기 하나를 바꾸면 GoldenTest가 실패하는 것도 확인
 - 시험 실행: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :core:test`
 - `:app` 디버그 APK 빌드 성공(`./gradlew :app:assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`, 약 30MB). 탭 설치·실행은 아직 안 해 봄. SDK 경로는 `local.properties`(git 제외) 맥 Player 관련 시험 3개(기본 음원 포함·"없음" 메뉴·음원 없을 때 대체)는 A2·A4에서

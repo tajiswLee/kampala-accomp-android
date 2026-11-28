@@ -11,3 +11,10 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 tasks.test { useJUnitPlatform() }
+
+// 측정용 사건 목록 뽑기: ./gradlew :core:dumpEvents -Pargs="곡.json|출력|초|반주법|멜로디|카운트인"
+tasks.register<JavaExec>("dumpEvents") {
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("app.kampala.accomp.tools.EventDumpKt")
+    args = (project.findProperty("args") as String? ?: "").split("|")
+}

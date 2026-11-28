@@ -1,0 +1,232 @@
+// 소리 엔진. 설명은 engine.h
+#include "engine.h"
+#include <fluidsynth.h>
+#include <math.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define QSIZE 16384            // 예약 사건 고리(2의 거듭제곱)
+#define BLOCK 256              // 한 번에 렌더하는 최대 샘플
+#define MAX_SF 16
+
+typedef struct { double frame; int channel, status, d1, d2; } Ev;
+
+struct Engine {
+    double rate;
+    fluid_settings_t *bs, *cs;
+    fluid_synth_t *band, *click;
+    // 단일 생산자(예약 스레드) → 단일 소비자(오디오 스레드)
+    Ev q[QSIZE];
+    _Atomic unsigned head, tail;
+    _Atomic int silence_req;
+    _Atomic unsigned silence_upto; // 정지 요청 때까지 예약된 사건만 버림(바로 다음 재생의 사건은 살림)
+    _Atomic int loading;        // 음원을 읽는 중이면 렌더는 무음(합성기 잠금을 기다리지 않음)
+    _Atomic double frame;       // 렌더한 샘플 수
+    float gain[ENG_PARTS];      // 선형 크기(악기)
+    _Atomic float volume[ENG_PARTS]; // 사용자 크기(0~1)
+    int on[ENG_PARTS];
+    char *paths[MAX_SF]; int ids[MAX_SF]; int nsf;
+    char *click_path; int click_id;
+    float lim;                  // 리미터 현재 배율
+    float lim_release;          // 한 샘플마다 1로 돌아가는 비율
+    float buf[ENG_PARTS * 2 + ENG_PARTS * 4 + 2][BLOCK];
+    _Atomic float peak[ENG_PARTS + 1];
+};
+
+// 맥 소리 경로와 맞춘 값
+static const float MASTER = 0.8f;   // 맥 mainMixer outputVolume
+static const float DRY = 0.72f;     // 맥 AVAudioUnitReverb wetDryMix 28 → 원음 72%
+static const float WET = 1.0f;      // FluidSynth 잔향 출력 배율(귀로 맞춤)
+static const float LIMIT = 1.0f;    // 맥 피크 리미터: 1.0을 넘는 순간만 누름
+
+static fluid_settings_t *base_settings(double rate, int groups, int reverb) {
+    fluid_settings_t *s = new_fluid_settings();
+    fluid_settings_setnum(s, "synth.sample-rate", rate);
+    fluid_settings_setint(s, "synth.audio-groups", groups);
+    fluid_settings_setint(s, "synth.audio-channels", groups);
+    fluid_settings_setint(s, "synth.effects-groups", groups);
+    fluid_settings_setint(s, "synth.chorus.active", 0);
+    fluid_settings_setint(s, "synth.reverb.active", reverb);
+    fluid_settings_setint(s, "synth.polyphony", 256);
+    fluid_settings_setint(s, "synth.dynamic-sample-loading", 1); // 큰 sf2(TOH 440MB)는 고른 악기 샘플만 메모리에
+    fluid_settings_setnum(s, "synth.gain", 1.0);
+    return s;
+}
+
+Engine *eng_create(double rate) {
+    Engine *e = calloc(1, sizeof *e);
+    e->rate = rate;
+    e->bs = base_settings(rate, ENG_PARTS, 1);
+    e->cs = base_settings(rate, 1, 0);
+    e->band = new_fluid_synth(e->bs);
+    e->click = new_fluid_synth(e->cs);
+    // 홀 잔향(맥 mediumHall 근사)
+    fluid_synth_set_reverb_group_roomsize(e->band, -1, 0.7);
+    fluid_synth_set_reverb_group_damp(e->band, -1, 0.4);
+    fluid_synth_set_reverb_group_width(e->band, -1, 1.0);
+    fluid_synth_set_reverb_group_level(e->band, -1, 0.9);
+    fluid_synth_set_channel_type(e->band, 4, CHANNEL_TYPE_DRUM);
+    fluid_synth_set_channel_type(e->click, 0, CHANNEL_TYPE_DRUM);
+    for (int i = 0; i < ENG_PARTS; i++) { e->gain[i] = 1; atomic_store(&e->volume[i], 1.0f); }
+    e->click_id = -1;
+    e->lim = 1;
+    e->lim_release = 1 - expf(-1.0f / (0.024f * (float)rate)); // 맥 PeakLimiter 기본 decay 24ms
+    return e;
+}
+
+void eng_destroy(Engine *e) {
+    if (!e) return;
+    delete_fluid_synth(e->band); delete_fluid_synth(e->click);
+    delete_fluid_settings(e->bs); delete_fluid_settings(e->cs);
+    for (int i = 0; i < e->nsf; i++) free(e->paths[i]);
+    free(e->click_path);
+    free(e);
+}
+
+int eng_load_sf2(Engine *e, const char *path) {
+    for (int i = 0; i < e->nsf; i++) if (strcmp(e->paths[i], path) == 0) return e->ids[i];
+    if (e->nsf == MAX_SF) return -1;
+    atomic_store(&e->loading, 1);
+    int id = fluid_synth_sfload(e->band, path, 0);
+    atomic_store(&e->loading, 0);
+    if (id == FLUID_FAILED) return -1;
+    e->paths[e->nsf] = strdup(path); e->ids[e->nsf] = id; e->nsf++;
+    return id;
+}
+
+int eng_load_click_sf2(Engine *e, const char *path) {
+    if (e->click_path && strcmp(e->click_path, path) == 0) return e->click_id;
+    atomic_store(&e->loading, 1);
+    int id = fluid_synth_sfload(e->click, path, 0);
+    if (id != FLUID_FAILED) {
+        fluid_synth_program_select(e->click, 0, id, 128, 0);
+        fluid_synth_cc(e->click, 0, 7, 127);
+    }
+    atomic_store(&e->loading, 0);
+    if (id == FLUID_FAILED) return -1;
+    free(e->click_path); e->click_path = strdup(path); e->click_id = id;
+    return id;
+}
+
+int eng_select(Engine *e, int ch, int sfid, int program, int drum, float gain_db) {
+    if (ch < 0 || ch >= ENG_PARTS) return -1;
+    atomic_store(&e->loading, 1);
+    fluid_synth_all_sounds_off(e->band, ch);
+    int r = 0;
+    if (sfid < 0) e->on[ch] = 0;
+    else {
+        r = fluid_synth_program_select(e->band, ch, sfid, drum ? 128 : 0, program);
+        e->on[ch] = r == FLUID_OK;
+        fluid_synth_cc(e->band, ch, 7, 127);  // 크기는 gain으로(샘플 뒤에서 곱함)
+        fluid_synth_cc(e->band, ch, 91, 127); // 잔향 보냄 최대(잔향 양은 WET·reverb level로)
+    }
+    e->gain[ch] = powf(10.0f, gain_db / 20.0f);
+    atomic_store(&e->loading, 0);
+    return r == FLUID_OK ? 0 : -1;
+}
+
+void eng_set_volume(Engine *e, int ch, float scale) {
+    if (ch >= 0 && ch < ENG_PARTS) atomic_store(&e->volume[ch], scale);
+}
+
+void eng_push(Engine *e, double frame, int channel, int status, int d1, int d2) {
+    unsigned t = atomic_load_explicit(&e->tail, memory_order_relaxed);
+    unsigned h = atomic_load_explicit(&e->head, memory_order_acquire);
+    if (t - h >= QSIZE) return; // 가득 참: 버림(150ms 앞만 보내므로 일어나지 않아야 함)
+    e->q[t & (QSIZE - 1)] = (Ev){frame, channel, status, d1, d2};
+    atomic_store_explicit(&e->tail, t + 1, memory_order_release);
+}
+
+// eng_push와 같은 스레드에서 부른다
+void eng_silence(Engine *e) {
+    atomic_store(&e->silence_upto, atomic_load_explicit(&e->tail, memory_order_relaxed));
+    atomic_store(&e->silence_req, 1);
+}
+
+double eng_frame(Engine *e) { return atomic_load(&e->frame); }
+
+static void apply(Engine *e, const Ev *v) {
+    fluid_synth_t *s = v->channel == ENG_CLICK ? e->click : e->band;
+    int ch = v->channel == ENG_CLICK ? 0 : v->channel;
+    if (v->channel != ENG_CLICK && !e->on[ch]) return;
+    switch (v->status & 0xF0) {
+        case 0x90: if (v->d2 > 0) { fluid_synth_noteon(s, ch, v->d1, v->d2); break; } // fallthrough: 세기 0은 뗌
+        case 0x80: fluid_synth_noteoff(s, ch, v->d1); break;
+        case 0xB0: fluid_synth_cc(s, ch, v->d1, v->d2); break;
+    }
+}
+
+static void peak_max(_Atomic float *p, float v) {
+    float old = atomic_load_explicit(p, memory_order_relaxed);
+    while (v > old && !atomic_compare_exchange_weak(p, &old, v)) {}
+}
+
+// [0, n) 샘플을 합성해 out(interleaved)에 씀
+static void synth_block(Engine *e, float *out, int n) {
+    float *dry[ENG_PARTS * 2], *fx[ENG_PARTS * 4], *cl[2];
+    for (int i = 0; i < ENG_PARTS * 2; i++) { dry[i] = e->buf[i]; memset(dry[i], 0, n * sizeof(float)); }
+    for (int i = 0; i < ENG_PARTS * 4; i++) { fx[i] = e->buf[ENG_PARTS * 2 + i]; memset(fx[i], 0, n * sizeof(float)); }
+    for (int i = 0; i < 2; i++) { cl[i] = e->buf[ENG_PARTS * 6 + i]; memset(cl[i], 0, n * sizeof(float)); }
+    fluid_synth_process(e->band, n, ENG_PARTS * 4, fx, ENG_PARTS * 2, dry);
+    fluid_synth_process(e->click, n, 0, NULL, 2, cl);
+    float g[ENG_PARTS], pk[ENG_PARTS] = {0};
+    for (int c = 0; c < ENG_PARTS; c++) g[c] = e->gain[c] * atomic_load_explicit(&e->volume[c], memory_order_relaxed);
+    float total = 0;
+    for (int k = 0; k < n; k++) {
+        float L = 0, R = 0;
+        for (int c = 0; c < ENG_PARTS; c++) {
+            float dl = dry[2 * c][k] * g[c], dr = dry[2 * c + 1][k] * g[c];
+            float a = fabsf(dl) > fabsf(dr) ? fabsf(dl) : fabsf(dr);
+            if (a > pk[c]) pk[c] = a;
+            L += DRY * dl + WET * g[c] * fx[4 * c][k];
+            R += DRY * dr + WET * g[c] * fx[4 * c + 1][k];
+        }
+        // 피크 리미터: 넘는 순간 바로 누르고 24ms에 걸쳐 돌아옴
+        float a = fabsf(L) > fabsf(R) ? fabsf(L) : fabsf(R);
+        float target = a > LIMIT ? LIMIT / a : 1.0f;
+        if (target < e->lim) e->lim = target; else e->lim += (1.0f - e->lim) * e->lim_release;
+        L = (L * e->lim + cl[0][k]) * MASTER;
+        R = (R * e->lim + cl[1][k]) * MASTER;
+        out[2 * k] = L; out[2 * k + 1] = R;
+        float m = fabsf(L) > fabsf(R) ? fabsf(L) : fabsf(R);
+        if (m > total) total = m;
+    }
+    for (int c = 0; c < ENG_PARTS; c++) peak_max(&e->peak[c], pk[c]);
+    peak_max(&e->peak[ENG_PARTS], total);
+}
+
+void eng_render(Engine *e, float *out, int frames) {
+    if (atomic_load(&e->loading)) { memset(out, 0, frames * 2 * sizeof(float)); return; }
+    double now = atomic_load_explicit(&e->frame, memory_order_relaxed);
+    if (atomic_exchange(&e->silence_req, 0)) {
+        atomic_store(&e->head, atomic_load(&e->silence_upto)); // 정지 전 예약 버림
+        for (int c = 0; c < ENG_PARTS; c++) fluid_synth_all_sounds_off(e->band, c);
+        fluid_synth_all_sounds_off(e->click, 0);
+    }
+    int pos = 0;
+    while (pos < frames) {
+        // 지금 시각까지 온 사건을 적용
+        unsigned h = atomic_load_explicit(&e->head, memory_order_relaxed);
+        unsigned t = atomic_load_explicit(&e->tail, memory_order_acquire);
+        double next = now + frames;
+        while (h != t) {
+            Ev *v = &e->q[h & (QSIZE - 1)];
+            if (v->frame > now + pos) { next = v->frame; break; }
+            apply(e, v);
+            h++;
+        }
+        atomic_store_explicit(&e->head, h, memory_order_release);
+        int until = (int)ceil(next - now);
+        if (until > frames) until = frames;
+        if (until <= pos) until = pos + 1;
+        if (until - pos > BLOCK) until = pos + BLOCK;
+        synth_block(e, out + 2 * pos, until - pos);
+        pos = until;
+    }
+    atomic_store_explicit(&e->frame, now + frames, memory_order_relaxed);
+}
+
+void eng_take_peaks(Engine *e, float *peaks) {
+    for (int i = 0; i <= ENG_PARTS; i++) peaks[i] = atomic_exchange(&e->peak[i], 0.0f);
+}
