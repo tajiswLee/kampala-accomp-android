@@ -116,7 +116,7 @@ data class Song(
 }
 
 /** Swift split(separator: " ")처럼 빈 칸은 버리고 나눔 */
-internal fun words(s: String): List<String> = s.split(' ').filter { it.isNotEmpty() }
+fun words(s: String): List<String> = s.split(' ').filter { it.isNotEmpty() }
 
 /** 멜로디 음 하나(쉼표는 담지 않음). 시간은 마디 안의 박 단위. */
 data class MelodyNote(

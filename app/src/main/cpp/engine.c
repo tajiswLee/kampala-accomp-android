@@ -5,6 +5,10 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define QSIZE 16384            // 예약 사건 고리(2의 거듭제곱)
 #define BLOCK 256              // 한 번에 렌더하는 최대 샘플
@@ -40,6 +44,59 @@ static const float DRY = 0.72f;     // 맥 AVAudioUnitReverb wetDryMix 28 → �
 static const float WET = 1.0f;      // FluidSynth 잔향 출력 배율(귀로 맞춤)
 static const float LIMIT = 1.0f;    // 맥 피크 리미터: 1.0을 넘는 순간만 누름
 
+// 음원 파일 읽기(FluidSynth 기본 대신). "fd:N"은 앱이 이미 연 파일 번호를 그대로 씀(안드로이드에서 사용자가 고른 폴더의 파일:
+// /proc/self/fd/N 경로로 다시 열면 큰 sf2의 샘플을 나중에 읽을 때 권한에 막혀 무음). 그 밖은 경로를 연다.
+// 위치 지정 읽기(pread)라 같은 파일을 여러 곳에서 읽어도 섞이지 않는다
+typedef struct { int fd, own; long long pos, size; } SfFile;
+
+static void *sf_open(const char *name) {
+    int fd, own = 0;
+    if (strncmp(name, "fd:", 3) == 0) fd = atoi(name + 3);
+    else { fd = open(name, O_RDONLY | O_CLOEXEC); own = 1; }
+    if (fd < 0) return NULL;
+    struct stat st;
+    if (fstat(fd, &st) != 0) { if (own) close(fd); return NULL; }
+    SfFile *f = calloc(1, sizeof *f);
+    f->fd = fd; f->own = own; f->size = st.st_size;
+    return f;
+}
+
+static int sf_read(void *buf, fluid_long_long_t count, void *h) {
+    SfFile *f = h;
+    char *p = buf;
+    long long left = count;
+    while (left > 0) {
+        ssize_t n = pread(f->fd, p, (size_t)left, (off_t)f->pos);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return FLUID_FAILED;
+        p += n; left -= n; f->pos += n;
+    }
+    return FLUID_OK;
+}
+
+static int sf_seek(void *h, fluid_long_long_t off, int origin) {
+    SfFile *f = h;
+    long long to = origin == SEEK_SET ? off : origin == SEEK_CUR ? f->pos + off : f->size + off;
+    if (to < 0 || to > f->size) return FLUID_FAILED;
+    f->pos = to;
+    return FLUID_OK;
+}
+
+static fluid_long_long_t sf_tell(void *h) { return ((SfFile *)h)->pos; }
+
+static int sf_close(void *h) {
+    SfFile *f = h;
+    if (f->own) close(f->fd);
+    free(f);
+    return FLUID_OK;
+}
+
+static void add_loader(fluid_synth_t *s, fluid_settings_t *st) {
+    fluid_sfloader_t *l = new_fluid_defsfloader(st);
+    fluid_sfloader_set_callbacks(l, sf_open, sf_read, sf_seek, sf_tell, sf_close);
+    fluid_synth_add_sfloader(s, l);
+}
+
 static fluid_settings_t *base_settings(double rate, int groups, int reverb) {
     fluid_settings_t *s = new_fluid_settings();
     fluid_settings_setnum(s, "synth.sample-rate", rate);
@@ -61,6 +118,8 @@ Engine *eng_create(double rate) {
     e->cs = base_settings(rate, 1, 0);
     e->band = new_fluid_synth(e->bs);
     e->click = new_fluid_synth(e->cs);
+    add_loader(e->band, e->bs);
+    add_loader(e->click, e->cs);
     // 홀 잔향(맥 mediumHall 근사)
     fluid_synth_set_reverb_group_roomsize(e->band, -1, 0.7);
     fluid_synth_set_reverb_group_damp(e->band, -1, 0.4);

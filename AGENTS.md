@@ -5,7 +5,8 @@
 
 ## 구조
 - `core/`: 순수 Kotlin(JVM). 맥 `Sources/AccompCore`의 Song·Chord·Conductor·Arranger를 그대로 옮긴 것과, 맥 `Player.tick()`의 음 만들기 부분을 옮긴 `Sequencer`. 안드로이드 없이 맥에서 시험: `./gradlew :core:test`
-- `app/`: 안드로이드 앱(Jetpack Compose). 지금 화면은 A2 소리 확인용(임시), 악보 위 마디 화면은 A3
+- `app/`: 안드로이드 앱(Jetpack Compose). `ui/MainScreen.kt`가 맥 ContentView와 같은 화면(머리줄·재생 줄·구간 버튼·악보·설정), `ui/ScoreView.kt`가 맥 ScoreView·BarGrid(마디 칸 누르기, 시작 지점 0.7초 길게 누르기, 손가락 넘김, 두 손가락 확대 1~4배), `ui/SongFolder.kt`가 곡 폴더(안드로이드 폴더 선택, 권한 유지), `ui/AppSettings.kt`가 설정 한 벌·기기 저장
+- 맥과 다른 점: 곡 열기는 곡 폴더를 한 번 고르고 목록에서 곡을 고름(파일 하나만 받으면 옆의 악보 그림을 못 읽음). 안드로이드 16은 큰 화면에서 방향 고정이 안 돼 세로 화면도 지원(설정 줄은 폭이 모자라면 다음 줄로)
 - `app/src/main/cpp/engine.c`: 소리 엔진(C). FluidSynth 둘(악기 5채널+잔향 / 카운트인), 채널마다 크기(dB) → 잔향 → 피크 리미터(1.0) → 전체 0.8(맥 Player 경로). 사건은 샘플 시각으로 예약(단일 생산자 고리). `jni.c`가 AAudio 출력과 Kotlin 연결
 - `app/.../audio/Player.kt`: 맥 Player와 같은 이름·역할. 10ms마다 Scheduler에서 150ms 앞 사건만 엔진에 보냄
 - `core/.../Scheduler.kt`: 맥 Player.tick의 예약 계산(카운트인, 흔들기, 피아노 여리게, "없음" 빼기). `Sounds.kt`: 악기 메뉴(맥과 같은 목록, 맥 내장 자리는 GeneralUser). `Gains.kt`: 도구가 쓴 크기값
@@ -33,12 +34,18 @@
 - 안드로이드 17 에뮬레이터에서는 adb로 `Android/data/<앱>/files`에 넣은 파일을 앱이 못 읽음(권한 거부) → `adb shell "cat 파일 | run-as app.kampala.accomp sh -c 'cat > files/…'"`로 앱 내부 폴더에 넣어 시험. 탭용 정식 방법(폴더 골라 가져오기)은 A4·A5
 
 ## 주의
+- 고른 폴더의 sf2는 `fd:N`(앱이 연 파일 번호)으로 소리 엔진에 넘기고, engine.c의 바꿔 끼운 파일 읽기(pread)가 그대로 읽는다. `/proc/self/fd/N` 경로로 다시 열게 하면 큰 sf2(MuseScore·TOH)의 샘플을 나중에 읽을 때 막혀 **무음**(11/29 탭에서 확인). 연 파일은 앱이 끝날 때까지 닫지 않음(번호가 다시 쓰이면 엔진이 같은 경로를 이미 읽은 음원으로 착각)
+- adb로 넣은 공유 저장소 파일은 미디어 색인에 없으면 폴더 고르는 창에 안 보임 → `adb shell content call --method scan_volume --uri content://media --arg external_primary`
+- Download 폴더 자체는 안드로이드가 고르지 못하게 막음(하위 폴더만). 곡 폴더·음원 폴더 고르는 창은 각각 Download/kampala-songs, Download/kampala-SoundBanks에서 열림
+- FluidSynth 경고·오류는 logcat 태그 `fluidsynth`
 - Swift와 다르게 되기 쉬운 곳: 빈 칸 나누기(`words()`), 반올림(`roundHalfAway`), UInt8 자르기(`clampByte`), 정수 나눗셈
 - 버전(11/28 최신 안정판): Gradle 9.9.3, AGP 9.5.3(Kotlin 내장 → kotlin-android 플러그인 안 씀), Kotlin 2.4.21, Compose BOM 2026.09.00(2026.11.01은 SDK 플랫폼 37.1 이상을 요구, 이 맥은 37.0), compileSdk 37 · targetSdk 36(안드로이드 16) · minSdk 31. JDK는 Android Studio 내장(25), 결과물은 17 수준
 - `settings.gradle.kts`: Android SDK가 없으면 `:app`을 빼고 `:core`만 구성(핵심 로직 시험용)
 - TOH 음원은 개인·비상업 전용, APK에 넣지 않는다
 
 ## 진행 상황
+- A4(11/29): 악기 라이브러리 폴더 고르기(`audio/SoundLibrary.kt`: 앱 내부 기본 폴더 / 고른 폴더를 복사 없이 그 자리에서). 탭 `Download/kampala-SoundBanks`에 맥 음원 폴더 전체(904MB) 넣음, 사용자가 폴더 고름. TOH 콘서트 그랜드 건반으로 재생: 카운트인 뒤 건반 0.337 베이스 0.326 패드 0.088 멜로디 0.217 드럼 0.285, 전체 최대 0.800, 무음 0
+- A3(11/29): 악보 위 마디 화면 완료, 탭에서 adb로 조작 확인(마디 누르기 시작·재생 중 이동 예약·시작 지점 길게 누르기·손가락 넘김·세로 화면). 확인 못 한 것: 두 손가락 확대(adb로 못 함), 곡 폴더 고르기(시스템 창), 키보드 단축키. 악기 메뉴·설정 저장/불러오기·초기화도 같은 화면에 넣음(A4 범위 미리, 폴더 선택만 남음)
 - A2(11/28): 소리 엔진·재생기·청취 화면 완료. 시험 21개 통과, 맥 오프라인 측정·에뮬레이터 재생 확인. 탭 재생·측정·사용자 청취 확인 완료(11/29, 커밋 `1dcc661`). 남은 것: 잔향 양은 귀로 맞춰야 함(WET, reverb level), 박 타이밍 오프라인 측정
 - A1(11/28): 핵심 로직·시험 이식 완료. `./gradlew :core:test` 19개 통과(CoreTest 18 + GoldenTest: 시나리오 44개·2,012걸음·음 55,728개가 맥과 일치). 일부러 세기 하나를 바꾸면 GoldenTest가 실패하는 것도 확인
 - 시험 실행: `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :core:test`

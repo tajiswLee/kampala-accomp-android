@@ -1,6 +1,7 @@
 // 안드로이드 연결: engine.c를 AAudio 출력에 물리고 Kotlin(NativeEngine)에 함수를 내놓는다.
 // 출력 장치가 바뀌거나 끊기면(이어폰 연결 등) 새 스트림을 연다(맥 Player의 출력 장치 변경 처리와 같은 역할).
 #include "engine.h"
+#include <fluidsynth.h>
 #include <aaudio/AAudio.h>
 #include <android/log.h>
 #include <jni.h>
@@ -68,7 +69,14 @@ static int open_stream(Native *n) {
 #define FN(name) Java_app_kampala_accomp_audio_NativeEngine_##name
 #define N ((Native *)(intptr_t)h)
 
+static void on_fluid_log(int level, const char *msg, void *data) {
+    __android_log_print(level == FLUID_PANIC || level == FLUID_ERR ? ANDROID_LOG_ERROR : ANDROID_LOG_WARN, "fluidsynth", "%s", msg);
+}
+
 JNIEXPORT jlong JNICALL FN(create)(JNIEnv *env, jobject o, jint rate) {
+    fluid_set_log_function(FLUID_PANIC, on_fluid_log, NULL);
+    fluid_set_log_function(FLUID_ERR, on_fluid_log, NULL);
+    fluid_set_log_function(FLUID_WARN, on_fluid_log, NULL);
     Native *n = calloc(1, sizeof *n);
     n->rate = rate;
     n->eng = eng_create(rate);
