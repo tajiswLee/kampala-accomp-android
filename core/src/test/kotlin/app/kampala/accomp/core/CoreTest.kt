@@ -223,13 +223,26 @@ class CoreTest {
     }
 
     @Test fun allSongsLoad() {
-        // 곡 폴더의 곡 7개가 모두 읽히고, 모든 마디의 박 수가 1 이상
+        // 시험 곡 9개(목록 셋 형식 7 + 마디 묶음 measures 형식 2)가 모두 읽히고, 모든 마디의 박 수가 1 이상
         val names = TestSongs.names()
-        assertEquals(7, names.size)
+        assertEquals(9, names.size)
         for (name in names) {
             val song = TestSongs.load(name)
             assertNotNull(song.title)
             assertTrue((1..song.bars.size).all { song.bar(it).beats > 0 }, name)
         }
+    }
+
+    /** 맥 measuresFormat: 마디 묶음(measures)은 bars·melody·barBoxes로 풀려 목록 셋 형식과 같은 곡이 됨 */
+    @Test fun measuresFormat() {
+        val head = """"format": 1, "title": "t", "key": "A", "tempo": 72, "transpose": 0, "sections": [{"name": "절", "start": 1}], "order": [[1, 2]]"""
+        fun song(rest: String) = Song.parse("{$head, $rest}")
+        val grouped = song(""""measures": [{"n": 1, "bar": "A . . .", "melody": "A4:1", "box": [0.1, 0.1, 0.5, 0.2]}, {"n": 2, "bar": "D . E .", "melody": "B4:2 C#5:2", "box": [0.5, 0.1, 0.9, 0.2]}]""")
+        val lists = song(""""bars": ["A . . .", "D . E ."], "melody": ["A4:1", "B4:2 C#5:2"], "barBoxes": [[0.1, 0.1, 0.5, 0.2], [0.5, 0.1, 0.9, 0.2]]""")
+        assertEquals(lists, grouped)
+        val bare = song(""""measures": [{"n": 1, "bar": "A . . ."}, {"n": 2, "bar": "D .", "melody": "", "box": [0, 0, 1, 1]}]""")
+        assertNull(bare.melody); assertNull(bare.barBoxes); assertEquals(listOf("A . . .", "D ."), bare.bars)
+        val e = runCatching { song(""""measures": [{"n": 1, "bar": "A . . ."}, {"n": 3, "bar": "D ."}]""") }.exceptionOrNull()
+        assertTrue(e is IllegalArgumentException && e.message!!.contains("2번째"))
     }
 }

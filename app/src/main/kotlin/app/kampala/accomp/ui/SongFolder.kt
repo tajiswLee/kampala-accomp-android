@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.File
+import java.io.InputStream
+import java.text.Normalizer
 
 /** 곡 파일 하나: 글 읽기, 같은 폴더의 악보 그림 읽기, 템포·조옮김 저장(곡 파일에 다시 씀) */
 interface SongSource {
@@ -19,7 +21,8 @@ interface SongSource {
 class FileSong(private val file: File) : SongSource {
     override val name: String get() = file.name
     override fun readText() = file.readText()
-    override fun image(fileName: String): Bitmap? = File(file.parentFile, fileName).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+    override fun image(fileName: String): Bitmap? =
+        file.parentFile?.listFiles()?.firstOrNull { sameName(it.name, fileName) }?.let { f -> decodeScore { f.inputStream() } }
     override fun write(text: String) = file.writeText(text)
 }
 
@@ -53,7 +56,29 @@ class SongFolder(private val context: Context, val tree: Uri) {
         override val name = entry.name
         override fun readText() = resolver.openInputStream(entry.uri)!!.bufferedReader().use { it.readText() }
         override fun image(fileName: String): Bitmap? =
-            files().firstOrNull { it.name == fileName }?.let { e -> resolver.openInputStream(e.uri)?.use { BitmapFactory.decodeStream(it) } }
+            files().firstOrNull { sameName(it.name, fileName) }?.let { e -> decodeScore { resolver.openInputStream(e.uri)!! } }
         override fun write(text: String) { resolver.openOutputStream(entry.uri, "wt")!!.bufferedWriter().use { it.write(text) } }
     }
+}
+
+/**
+ * 파일 이름 비교: 한글을 완성형(NFC)으로 맞춘 뒤 비교. 맥에서 만든 이름은 자모 분리형(NFD)일 수 있고
+ * 곡 파일 source는 완성형이라 글자 그대로 비교하면 악보 그림을 못 찾음(12/1 사용자: "악보가 백그라운드에서 로딩되지 않아")
+ */
+internal fun sameName(a: String, b: String) =
+    Normalizer.normalize(a, Normalizer.Form.NFC) == Normalizer.normalize(b, Normalizer.Form.NFC)
+
+/** 악보 그림 최대 크기(긴 변). 화면 너비보다 넉넉히 크고, 두 손가락 4배 확대에도 충분 */
+private const val MAX_SIDE = 4096
+
+/**
+ * 악보 그림 읽기. 너무 큰 그림(예: 3874×7038, ARGB로 약 109MB)은 안드로이드가 화면에 그리지 못해(한도 약 100MB)
+ * 긴 변이 MAX_SIDE 이하가 되게 2배씩 줄여 읽는다. 마디 칸은 그림 크기 대비 비율이라 줄여도 위치가 같음
+ */
+private fun decodeScore(open: () -> InputStream): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    open().use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_SIDE) sample *= 2
+    return open().use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
 }

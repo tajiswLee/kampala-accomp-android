@@ -2,10 +2,15 @@ package app.kampala.accomp.core
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlin.math.abs
 import kotlin.math.floor
 
-/** 곡 파일(format 1). 형식 기준: 맥 저장소 skills/score-to-song/SKILL.md. 맥 Song.swift와 같은 필드·규칙. */
+/** 곡 파일(format 1, 마디 묶음 measures 또는 목록 셋). 형식 기준: 맥 저장소 skills/score-to-song/SKILL.md. 맥 Song.swift와 같은 필드·규칙. */
 @Serializable
 data class Song(
     val format: Int,
@@ -93,7 +98,31 @@ data class Song(
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
 
-        fun parse(text: String): Song = json.decodeFromString(serializer(), text)
+        /**
+         * 곡 파일 읽기(맥 Song.decode와 같은 규칙). 두 형식을 받는다.
+         * - 마디 묶음: "measures": [{ "n": 1, "bar": "A . . .", "melody": "…", "box": [x0, y0, x1, y1] }, …]
+         *   n은 화면 칸 번호, 1부터 빠짐없이 차례대로여야 함. 읽을 때 bars·melody·barBoxes로 풂
+         * - 목록 셋: "bars", "melody", "barBoxes"
+         */
+        fun parse(text: String): Song {
+            val obj = json.parseToJsonElement(text).jsonObject
+            val measures = obj["measures"] as? JsonArray ?: return json.decodeFromJsonElement(serializer(), obj)
+            val ms = measures.map { it.jsonObject }
+            ms.forEachIndexed { i, m ->
+                val n = (m["n"] as? JsonPrimitive)?.intOrNull
+                if (n != i + 1) throw IllegalArgumentException(
+                    "곡 파일 measures의 ${i + 1}번째 마디 번호(n)가 ${i + 1}가 아니라 ${m["n"] ?: "없음"}입니다. n은 1부터 빠짐없이 차례대로 적어야 합니다.")
+            }
+            fun str(m: JsonObject, k: String) = (m[k] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
+            val out = obj.toMutableMap()
+            out.remove("measures")
+            out["bars"] = JsonArray(ms.map { JsonPrimitive(str(it, "bar")) })
+            val melody = ms.map { str(it, "melody") }
+            if (melody.any { it.isNotEmpty() }) out["melody"] = JsonArray(melody.map(::JsonPrimitive)) // 전부 비면 멜로디 없는 곡
+            val boxes = ms.mapNotNull { it["box"] as? JsonArray }
+            if (boxes.size == ms.size) out["barBoxes"] = JsonArray(boxes)                              // 하나라도 없으면 마디 칸 목록 화면
+            return json.decodeFromJsonElement(serializer(), JsonObject(out))
+        }
 
         /**
          * 사용자가 바꾼 템포·조옮김·멜로디 켜기만 바꾼 글을 돌려준다(사람이 쓴 파일 모양 유지).

@@ -86,7 +86,7 @@ fun ScoreView(image: ImageBitmap, boxes: List<List<Double>>, player: Player, opa
 
 /**
  * 마디 칸: 파란 테두리(2), 누른 곳(이동 예약) 붉은 테두리(6), 지금 마디는 옅게 칠함.
- * 시작 지점(cues) 마디는 왼쪽 위에 초록 ▶ 표시, 0.7초 이상 누르면 녹색으로 칠해지고 그 지점부터 시작.
+ * 왼쪽 위에 칸 번호(파란 바탕). 시작 지점(cues) 마디는 그 옆에 초록 ▶ 표시, 0.7초 이상 누르면 녹색으로 칠해지고 그 지점부터 시작.
  */
 @Composable
 private fun BarCell(bar: Int, player: Player, cueName: String?, modifier: Modifier) {
@@ -102,9 +102,14 @@ private fun BarCell(bar: Int, player: Player, cueName: String?, modifier: Modifi
             .border(if (target) 6.dp else 2.dp, if (target) Color.Red else Blue.copy(alpha = 0.7f))
             .pointerInput(bar, cueName) { tapOrHold(cueName != null, { player.tap(bar) }, { player.hold(bar) }) },
     ) {
-        if (cueName != null) {
-            Text("▶ $cueName", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(3.dp).background(Green, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp))
+        // 칸 번호(앱이 인식한 순서 = 곡 파일 마디 번호, 악보에 인쇄된 마디 번호와 다를 수 있음) + 시작 지점 이름
+        Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("$bar", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.background(Blue.copy(alpha = 0.75f), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp))
+            if (cueName != null) {
+                Text("▶ $cueName", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.background(Green, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp))
+            }
         }
     }
 }
