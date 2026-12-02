@@ -15,7 +15,7 @@
 - 곡 파일 마디 묶음 형식(12/1): `Song.parse`가 `measures: [{n, bar, melody, box}]`를 bars·melody·barBoxes로 풀어 읽음(맥 `Song.decode`와 같은 규칙, n이 1부터 차례대로가 아니면 IllegalArgumentException). 예전 목록 셋 형식도 읽음
 - 악보 그림 읽기(12/1, 0.3): `SongFolder.kt`의 `sameName`이 한글을 NFC로 맞춰 비교(맥 Drive 파일 이름은 자모 분리형 NFD일 수 있음), `decodeScore`가 긴 변 4096px 넘는 그림을 2배씩 줄여 읽음(3874×7038 그림이 안드로이드 그리기 한도를 넘음)
 - `tools/golden/`: 맥 Swift 코드로 기준 음 목록을 뽑는 도구. `tools/golden/make_golden.sh`(맥 저장소를 읽기만 함) → `core/src/test/resources/golden/`
-- `core/src/test/resources/songs/`: 시험용 곡 파일 사본(Drive `songs/`에서 복사). 곡 파일 형식 기준은 맥 저장소 `skills/score-to-song/SKILL.md`
+- `core/src/test/resources/songs/`: 시험용 곡 파일 사본(Drive `songs/`에서 복사). 곡 파일 형식 기준은 Google Drive 프로젝트 폴더의 `score-to-song/SKILL.md`(12/2 맥 저장소에서 옮김)
 
 ## 같은 동작 보장
 - `GoldenTest`: 곡 9개(목록 셋 형식 7 + 마디 묶음 measures 형식 2, `measures_` 접두) × 시나리오(`tools/golden/scenarios.json`)마다 걸음별 음(악기·높이·세기·시작·길이·누름·뗌)이 맥과 같아야 통과
