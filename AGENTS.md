@@ -48,6 +48,7 @@
 - TOH 음원은 개인·비상업 전용, APK에 넣지 않는다
 
 ## 진행 상황
+- 시작 지점 쉼표 건너뛰기(12/2, 0.6, 맥 `a606aa4`와 같은 동작): 시작 지점(cues)은 beat 1이어도 늘 부분 마디(`Step.Partial`)로 시작하고, 그 박 뒤 첫 음까지의 쉼표를 건너뜀(`Song.leadingRest`). 시작 지점으로 넘어가기로 정해진 마디(`Conductor.willJumpToCueAfterCurrent`)는 끝 쉼표(`Song.trailingRest`)만큼 일찍 끊음(`Scheduler.cutTail`: 끊는 곳 20ms 앞에 울리던 음을 떼고 그 뒤 누름은 버림). 카운트인은 시작 박 수만큼. `Sequencer.Step.beats`는 Double. 시험 24개 통과(새 시험 `cueSkipsRests`·`schedulerCutsTailBeforeCue`, 기준 음 목록에 「그가 오신 이유」 추가 — 기존 곡 기준 목록은 바뀌지 않음). 기준 음 목록은 맥 커밋 `a606aa4`에서 뽑음. 실제 기기 청취 전
 - 아이콘(11/29): 맥 assets/AppIcon.png(A안)에서 뽑은 적응형 아이콘(배경 그라데이션 `res/drawable/ic_launcher_background.xml`, 앞층·단색 `res/drawable-nodpi/ic_launcher_foreground.png`). 앱 이름은 맥과 같은 kampala-반주앱
 - A5(11/29): 정식 APK(`./gradlew :app:assembleRelease` → `app/build/outputs/apk/release/app-release.apk`, 약 60MB, APK 서명 v2). 서명 키 `release-key/`(git 제외, **이 맥에만 — 잃으면 같은 앱으로 업데이트 못 하고 지웠다 다시 설치**, 다른 곳에 따로 보관 권장). 시험용 실행 인자·크기 로그는 디버그 빌드에서만. 탭의 디버그 앱을 지우고 정식 APK 설치(사용자 승인). Google Drive 폴더를 곡 폴더로 고를 수 있음(사용자 확인)
 - A4(11/29): 악기 라이브러리 폴더 고르기(`audio/SoundLibrary.kt`: 앱 내부 기본 폴더 / 고른 폴더를 복사 없이 그 자리에서). 탭 `Download/kampala-SoundBanks`에 맥 음원 폴더 전체(904MB) 넣음, 사용자가 폴더 고름. TOH 콘서트 그랜드 건반으로 재생: 카운트인 뒤 건반 0.337 베이스 0.326 패드 0.088 멜로디 0.217 드럼 0.285, 전체 최대 0.800, 무음 0

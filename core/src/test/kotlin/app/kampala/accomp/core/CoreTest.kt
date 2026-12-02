@@ -209,6 +209,51 @@ class CoreTest {
         assertNull(c.next())
     }
 
+    // 그가 오신 이유: 37마디 "G4:2. r:4"에서 17마디(1박) "r:8 D4:8 G4:8 B4:8"로 → 37마디 끝 1박, 17마디 앞 반 박을 건너뜀(맥 cueSkipsRests와 같음)
+    private val skipSong = Song(format = 1, title = "t", key = "G", tempo = 60.0, transpose = 0, sections = listOf(Song.Section("후렴", 1)),
+        bars = listOf("D .", "G . . ."), order = listOf(listOf(1, 2)),
+        melody = listOf("r:8 D4:8 G4:8 B4:8", "G4:2. r:4"), cues = listOf(Song.Cue(bar = 1, beat = 1, name = "후렴")))
+
+    @Test fun cueSkipsRests() {
+        val song = skipSong
+        assertEquals(0.5, song.leadingRest(1, 0.0))
+        assertEquals(0.0, song.leadingRest(1, 1.0))   // 그 박에 음이 있으면 0
+        assertEquals(0.0, song.leadingRest(2, 1.0))   // 앞에서 울리던 음이 이어지면 0
+        assertEquals(0.0, song.leadingRest(2, 3.0))   // 뒤에 음이 없으면 0
+        assertEquals(1.0, song.trailingRest(2))
+        assertEquals(0.0, song.trailingRest(1))
+        val c = Conductor(song)
+        c.request(2, atPhraseEnd = false)
+        assertEquals(Conductor.Step.Bar(2), c.next())
+        assertTrue(!c.willJumpToCueAfterCurrent)
+        c.request(1, atPhraseEnd = false, fromBeat = song.startBeat(song.cues!![0]))
+        assertTrue(c.willJumpToCueAfterCurrent)
+        assertEquals(Conductor.Step.Partial(1, 0), c.next())
+        c.request(2, atPhraseEnd = false)
+        assertTrue(!c.willJumpToCueAfterCurrent)
+    }
+
+    @Test fun schedulerCutsTailBeforeCue() {
+        // 1박 = 1000샘플. 1마디(2박) 0~2000, 2마디(4박) 2000~6000. 2마디 중에 시작 지점(1마디 1박)을 누르면
+        // 2마디는 3박(5000)에서 끊기고, 1마디는 앞 반 박을 건너뛰어 5000에 바로 D4(멜로디 한 옥타브 위 74), 1.5박 뒤(6500) 2마디
+        val s = Scheduler(skipSong, 1000.0, startFrame = 0.0, countIn = false, melodyOn = true, random = kotlin.random.Random(1))
+        val all = ArrayList<Scheduler.Event>()
+        all += s.due(100.0); all += s.due(2100.0)
+        assertEquals(2, s.labelAt(2000.0))
+        s.conductor.request(1, atPhraseEnd = false, fromBeat = skipSong.startBeat(skipSong.cues!![0]))
+        all += s.due(4900.0)
+        all += s.due(5100.0)
+        assertEquals(1, s.labelAt(5000.0))
+        all += s.due(6600.0)
+        assertEquals(2, s.labelAt(6500.0))
+        val mel = all.filter { it.channel == Scheduler.Channel.MELODY }
+        // 누름: 1마디 D4·G4·B4(반 박 쉼 뒤 500부터), 2마디 G4(2000), 시작 지점은 쉼 없이 끊은 곳(5000)에 바로 D4, 1.5박 뒤 2마디 G4(6500)
+        assertEquals(listOf(74 to 500.0, 79 to 1000.0, 83 to 1500.0, 79 to 2000.0, 74 to 5000.0, 79 to 5500.0, 83 to 6000.0, 79 to 6500.0),
+            mel.filter { it.status == 0x90 }.map { it.data1 to it.frame })
+        // 2마디 G4(점2분, 원래 4999에 뗌)는 끊는 곳 20ms 앞(4980)에 뗌
+        assertEquals(4980.0, mel.first { it.status == 0x80 && it.data1 == 79 && it.frame > 2000.0 }.frame)
+    }
+
     @Test fun drumPattern() {
         assertTrue(Arranger.drums(4, Dynamics.SOFT, fill = true, crash = true).isEmpty())
         val normal = Arranger.drums(4, Dynamics.NORMAL, fill = false, crash = false)
@@ -223,9 +268,9 @@ class CoreTest {
     }
 
     @Test fun allSongsLoad() {
-        // 시험 곡 9개(목록 셋 형식 7 + 마디 묶음 measures 형식 2)가 모두 읽히고, 모든 마디의 박 수가 1 이상
+        // 시험 곡 10개(목록 셋 형식 7 + 마디 묶음 measures 형식 3)가 모두 읽히고, 모든 마디의 박 수가 1 이상
         val names = TestSongs.names()
-        assertEquals(9, names.size)
+        assertEquals(10, names.size)
         for (name in names) {
             val song = TestSongs.load(name)
             assertNotNull(song.title)

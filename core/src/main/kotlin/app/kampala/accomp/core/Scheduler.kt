@@ -14,7 +14,7 @@ class Scheduler(
     startFrame: Double,
     /** null이면 처음부터(인트로가 켜져 있으면 인트로부터), 아니면 그 마디부터 */
     fromBar: Int? = null,
-    fromBeat: Int = 0,
+    fromBeat: Int? = null,
     intro: Boolean = false,
     loop: Boolean = false,
     countIn: Boolean = true,
@@ -57,9 +57,11 @@ class Scheduler(
     private var nextBarFrame = startFrame
     private val pending = ArrayList<Event>()        // 아직 안 보낸 사건, 시각 순
     private val barStarts = ArrayDeque<Pair<Double, Int>>() // 화면 표시용 (-1 카운트인, 0 엔딩)
+    private var lastTrailingRest = 0.0   // 직전 마디 끝 멜로디 쉼표(샘플). 시작 지점으로 넘어갈 때 잘라 냄
+    private var sentUntil = 0.0          // 이미 꺼내 준 시각(그 앞은 못 바꿈)
 
     init {
-        if (countIn) scheduleCountIn(if (fromBeat > 0) fromBeat else 4) // 시작 지점은 남은 박만 셈
+        if (countIn) scheduleCountIn(if ((fromBeat ?: 0) > 0) fromBeat!! else 4) // 시작 지점은 남은 박만 셈
     }
 
     /** 카운트인 딸깍(기본 4박). 첫 박은 높은 우드블록 */
@@ -75,14 +77,40 @@ class Scheduler(
         nextBarFrame += beats * spb
     }
 
-    /** horizon(샘플 시각)보다 먼저 울릴 사건을 시각 순으로 꺼낸다. 필요한 만큼 마디를 더 만든다. */
+    /**
+     * horizon(샘플 시각)보다 먼저 울릴 사건을 시각 순으로 꺼낸다. 필요한 만큼 마디를 더 만든다.
+     * 다음이 시작 지점이면 지금 마디 끝 쉼표만큼 일찍 시작(이미 꺼내 준 사건 앞으로는 못 당김). 맥 Player.tick()과 같음
+     */
     fun due(horizon: Double): List<Event> {
-        while (nextBarFrame < horizon && !finished) makeNextBar()
+        while (!finished) {
+            val cut = if (conductor.willJumpToCueAfterCurrent) lastTrailingRest else 0.0
+            val boundary = maxOf(nextBarFrame - cut, minOf(sentUntil, nextBarFrame))
+            if (boundary >= horizon) break
+            makeNextBar(boundary)
+        }
         var n = 0
         while (n < pending.size && pending[n].frame < horizon) n++
         val out = pending.subList(0, n).toList()
         pending.subList(0, n).clear()
+        sentUntil = maxOf(sentUntil, horizon)
         return out
+    }
+
+    /**
+     * 시작 지점으로 넘어가며 앞 마디를 at에서 끊음: 그 뒤에 누를 음은 버리고, 뗄 음은 at 조금 전에 뗌
+     * (새 마디의 같은 음을 흔든 시작(±6ms)보다 먼저 떼려고 20ms 앞, 이미 꺼내 준 시각보다는 뒤)
+     */
+    private fun cutTail(at: Double) {
+        val off = maxOf(sentUntil, at - 0.02 * sampleRate)
+        val kept = pending.mapNotNull { e ->
+            when {
+                e.frame < off -> e
+                e.status and 0xF0 == 0x90 -> null // 끊는 곳(흔든 ±6ms 포함)부터 누를 음은 버림
+                else -> e.copy(frame = off)
+            }
+        }
+        pending.clear(); pending += kept.sortedBy { it.frame }
+        nextBarFrame = at
     }
 
     /** 지금(샘플 시각) 소리 나는 것: 마디 번호, -1 카운트인, 0 엔딩. 시작 전 null */
@@ -92,7 +120,7 @@ class Scheduler(
         return label
     }
 
-    private fun makeNextBar() {
+    private fun makeNextBar(boundary: Double) {
         val step = sequencer.step()
         if (step == null) {
             finished = true
@@ -100,6 +128,8 @@ class Scheduler(
             return
         }
         val spb = 60 / tempo * sampleRate
+        if (step.cue && boundary < nextBarFrame) cutTail(boundary)
+        lastTrailingRest = step.trailingRest * spb
         if (step.ending) {
             finished = true
             endFrame = nextBarFrame + step.beats * spb + 1.5 * sampleRate // 1.5초 여운

@@ -72,7 +72,7 @@ class GoldenTest {
             val step = seq.step() ?: fail("$label: ${i}걸음에서 Kotlin이 먼저 끝남")
             val e = exp.jsonObject
             assertEquals(e.int("bar"), step.bar, "$label: ${i}걸음 마디")
-            assertEquals(e.int("beats"), step.beats, "$label: ${i}걸음 박 수")
+            assertEquals(e["beats"]!!.jsonPrimitive.double, step.beats, 1e-9, "$label: ${i}걸음 박 수")
             val evs = e["events"]!!.jsonArray
             assertEquals(evs.size, step.events.size, "$label: ${i}걸음(${step.bar}마디) 음 개수")
             for ((j, ev) in evs.withIndex()) {

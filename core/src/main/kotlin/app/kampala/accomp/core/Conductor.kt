@@ -8,14 +8,14 @@ package app.kampala.accomp.core
 class Conductor(val song: Song, intro: Boolean = false) {
     sealed interface Step {
         data class Bar(val number: Int) : Step                  // 마디 번호
-        data class Partial(val number: Int, val from: Int) : Step // 마디를 그 박(0부터)부터만 (시작 지점)
+        data class Partial(val number: Int, val from: Int) : Step // 시작 지점: 마디를 그 박(0부터)부터만. 1박(0)이어도 이것(앞 쉼표를 건너뜀)
         data object Ending : Step                                 // 으뜸화음으로 마무리
     }
 
     data class Jump(
         val index: Int,            // 연주 순서(order) 안의 위치
         val atPhraseEnd: Boolean,  // false: 현재 마디 끝에서, true: 현재 프레이즈 끝에서
-        val fromBeat: Int = 0,     // 0이 아니면 그 마디를 이 박부터 (시작 지점)
+        val fromBeat: Int? = null, // 시작 지점이면 그 마디를 이 박(0부터)부터
     )
 
     val order: List<Int> = song.playOrder
@@ -44,7 +44,7 @@ class Conductor(val song: Song, intro: Boolean = false) {
             intro.clear()
             pending = null
             index = p.index
-            return if (p.fromBeat > 0) Step.Partial(order[index], p.fromBeat) else Step.Bar(order[index])
+            return p.fromBeat?.let { Step.Partial(order[index], it) } ?: Step.Bar(order[index])
         }
         if (intro.isNotEmpty()) return Step.Bar(intro.removeFirst())
         if (loop && index >= 0 && isSectionEnd(order[index])) {
@@ -60,7 +60,7 @@ class Conductor(val song: Song, intro: Boolean = false) {
      * 마디로 이동 예약. 같은 마디가 순서에 여러 번 있으면 지금보다 뒤에 나오는 가장 가까운 것, 없으면 마지막 것.
      * 이미 같은 곳으로 예약돼 있으면 취소한다.
      */
-    fun request(bar: Int, atPhraseEnd: Boolean, fromBeat: Int = 0) {
+    fun request(bar: Int, atPhraseEnd: Boolean, fromBeat: Int? = null) {
         val hits = order.indices.filter { order[it] == bar }
         val target = hits.firstOrNull { it > index } ?: hits.lastOrNull() ?: return
         if (pending?.index == target && pending?.fromBeat == fromBeat) { pending = null; return }
@@ -75,6 +75,10 @@ class Conductor(val song: Song, intro: Boolean = false) {
             if (index < 0) return false
             return !p.atPhraseEnd || isPhraseEnd(order[index])
         }
+
+    /** 지금 마디가 끝나면 시작 지점으로 넘어가는지 (재생기가 지금 마디 끝 쉼표를 잘라 냄) */
+    val willJumpToCueAfterCurrent: Boolean
+        get() = !endingRequested && pending?.fromBeat != null && willJumpAfterCurrent
 
     fun cancel() { pending = null }
     fun requestEnding() { endingRequested = true; pending = null }

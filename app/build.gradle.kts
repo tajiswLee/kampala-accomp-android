@@ -12,8 +12,8 @@ android {
         applicationId = "app.kampala.accomp"
         minSdk = 31        // 갤럭시탭 S9(안드로이드 16)만 대상이라 넉넉히
         targetSdk = 36   // 갤럭시탭 S9: 안드로이드 16(API 36)
-        versionCode = 5
-        versionName = "0.5"
+        versionCode = 6
+        versionName = "0.6"
         ndk { abiFilters += "arm64-v8a" }   // 갤럭시탭 S9(arm64)만. FluidSynth .so도 arm64만 넣음
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } } // FluidSynth·Oboe가 libc++_shared.so를 씀
     }

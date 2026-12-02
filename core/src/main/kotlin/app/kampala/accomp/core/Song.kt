@@ -62,6 +62,23 @@ data class Song(
         return minOf(floor(afterRest ?: 0.0).toInt(), beats - 1)
     }
 
+    /**
+     * 시작 지점에서 건너뛸 박 수: 그 마디의 from 박(0부터)에서 멜로디가 쉬고 있으면 다음 음이 나올 때까지의 길이.
+     * 그 자리에 음이 울리고 있거나, 뒤에 음이 없거나, 멜로디가 없으면 0 (예: "r:8 D4:8 …"의 1박 → 0.5). 맥 Song.leadingRest
+     */
+    fun leadingRest(bar: Int, from: Double): Double {
+        val notes = melodyNotes(bar)
+        if (notes.any { it.start <= from + 1e-9 && from < it.end - 1e-9 }) return 0.0
+        val next = notes.firstOrNull { it.start >= from - 1e-9 } ?: return 0.0
+        return next.start - from
+    }
+
+    /** 시작 지점으로 넘어가기 전 마디에서 잘라 낼 박 수: 마지막 음이 끝난 뒤 마디 끝까지의 쉼표(예: "G4:2. r:4" → 1). 맥 Song.trailingRest */
+    fun trailingRest(bar: Int): Double {
+        val last = melodyNotes(bar).lastOrNull() ?: return 0.0
+        return maxOf(0.0, bar(bar).beats - last.end)
+    }
+
     /** 마디 번호(1부터)의 박 수와 코드 구간. */
     fun bar(number: Int): Bar = Bar.parse(bars[number - 1])
 

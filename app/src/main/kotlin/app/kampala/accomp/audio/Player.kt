@@ -133,7 +133,7 @@ class Player(private val builtIn: File, library: SoundLibrary, initialSounds: Ma
 
     private fun onWorker(f: (Scheduler) -> Unit) = worker.post { scheduler?.let(f); publishPending() }
 
-    private fun start(bar: Int?, fromBeat: Int = 0) {
+    private fun start(bar: Int?, fromBeat: Int? = null) {
         val song = song ?: return
         if (isPlaying) return
         isPlaying = true

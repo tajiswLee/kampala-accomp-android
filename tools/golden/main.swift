@@ -14,7 +14,7 @@ struct Sequencer {
     var melodyOnly: Bool
 
     /// 한 걸음: (마디 번호 또는 0=엔딩, 박 수, 음 목록). 곡이 끝났으면 nil
-    mutating func step() -> (label: Int, beats: Int, events: [NoteEvent])? {
+    mutating func step() -> (label: Int, beats: Double, events: [NoteEvent])? {
         guard let step = conductor.next() else { return nil }
         switch step {
         case .bar(let number):
@@ -22,13 +22,13 @@ struct Sequencer {
             let accompaniment = arranger.notes(for: bar, transpose: transpose, dynamics: dynamics) + drumNotes(number, bar)
             let melody = arranger.melody(song.melodyNotes(number), transpose: transpose)
             let events = (melodyOnly ? [] : accompaniment) + melody.filter { melodyOn || melodyOnly || !$0.attack }
-            return (number, bar.beats, events)
+            return (number, Double(bar.beats), events)
         case .partial(let number, let from):
             let bar = song.bar(number)
             let accompaniment = arranger.notes(for: bar, transpose: transpose, dynamics: dynamics) + drumNotes(number, bar)
             let melody = arranger.melody(song.melodyNotes(number), transpose: transpose)
             let all = (melodyOnly ? [] : accompaniment) + melody.filter { _ in melodyOn || melodyOnly }
-            let f = Double(from)
+            let f = Double(from) + song.leadingRest(bar: number, from: Double(from)) // 맥 Player: 시작 지점의 앞 쉼표 건너뜀
             let events = all.compactMap { n -> NoteEvent? in
                 guard n.start + n.length > f + 1e-6 else { return nil }
                 var m = n
@@ -36,10 +36,10 @@ struct Sequencer {
                 m.start -= f
                 return m
             }
-            return (number, bar.beats - from, events)
+            return (number, Double(bar.beats) - f, events)
         case .ending:
             let events = arranger.ending(key: song.key, transpose: transpose) + (dynamics == .soft ? [] : Arranger.drumEnding())
-            return (0, 4, events)
+            return (0, 4.0, events)
         }
     }
 
