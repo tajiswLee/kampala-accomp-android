@@ -6,7 +6,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -89,6 +95,9 @@ fun MainScreen(player: Player, prefs: Prefs, initial: SongSource? = null) {
     var scoreOpacity by remember { mutableDoubleStateOf(prefs.scoreOpacity) }
     var melodyVolume by remember { mutableDoubleStateOf(prefs.melodyVolume) }
     val names = remember { mutableStateOf(soundNames(prefs)) }
+    // 설정 펼침: 작은 화면은 처음에 접힘, 큰 화면(탭·폴드 펼침)은 처음에 펼침. 화면 크기가 바뀌어도(폴드 접기·펴기) 각자 기억
+    var showSettingsSmall by rememberSaveable { mutableStateOf(false) }
+    var showSettingsLarge by rememberSaveable { mutableStateOf(true) }
 
     fun open(src: SongSource) {
         runCatching { Song.parse(src.readText()) }
@@ -196,10 +205,17 @@ fun MainScreen(player: Player, prefs: Prefs, initial: SongSource? = null) {
     }
 
     // 상태 표시줄·제스처 막대와 겹치지 않게(안드로이드 15부터 화면 끝까지 그림)
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp).then(keys).focusRequester(focus).focusable(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp).then(keys).focusRequester(focus).focusable()) {
+    // 휴대폰처럼 작은 화면: 설정은 접어 두고, 펼치면 악보 자리에 보여 줌(그 안에서 스크롤). 탭은 지금처럼 악보 아래에 늘 보임
+    val compact = maxWidth < 600.dp || maxHeight < 600.dp
+    val showSettings = if (compact) showSettingsSmall else showSettingsLarge
+    val settingsMax = maxHeight * 0.5f
+    val settingsInPlace = compact && showSettings
+    val toggleSettings = { if (compact) showSettingsSmall = !showSettingsSmall else showSettingsLarge = !showSettingsLarge }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Header(song, player, onOpen = { if (folder == null) pickFolder.launch(START_FOLDER) else picking = true })
-        Transport(player, enabled = song != null)
-        song?.let { s ->
+        Transport(player, enabled = song != null, compact = compact, onToggleSettings = toggleSettings, settingsShown = showSettings)
+        if (!settingsInPlace) song?.let { s ->
             SectionButtons(s, player)
             val boxes = s.barBoxes?.takeIf { it.size == s.bars.size } ?: emptyList()
             val sc = score
@@ -210,8 +226,10 @@ fun MainScreen(player: Player, prefs: Prefs, initial: SongSource? = null) {
                 ScoreView(sc, boxes, player, scoreOpacity.toFloat(), cues, Modifier.weight(1f).fillMaxWidth())
             } else BarGrid(s, player, Modifier.weight(1f).fillMaxWidth())
         } ?: Spacer(Modifier.weight(1f))
+        if (showSettings) {
         HorizontalDivider()
         Settings(
+            if (settingsInPlace) Modifier.weight(1f).verticalScroll(rememberScrollState()) else Modifier.heightIn(max = settingsMax).verticalScroll(rememberScrollState()), compact,
             player, song, enabled = song != null, notice = notice, names = names.value,
             melodyVolume = melodyVolume, scoreOpacity = scoreOpacity, hasScore = score != null, hasSaved = prefs.saved != null,
             onStep = ::step,
@@ -226,7 +244,9 @@ fun MainScreen(player: Player, prefs: Prefs, initial: SongSource? = null) {
             onDefaultSoundFolder = { setLibrary(DirLibrary(defaultSoundDir(context)), null); notice = "기본 폴더" },
             isDefaultSoundFolder = prefs.soundFolder == null,
         )
+        }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
     }
 
     missingMessage?.let { m ->
@@ -254,9 +274,11 @@ fun MainScreen(player: Player, prefs: Prefs, initial: SongSource? = null) {
 }
 
 /** 한 줄: 곡 제목·조 | 지금 위치 | 예약된 이동 | 곡 열기 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Header(song: Song?, player: Player, onOpen: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    // 폭이 모자라면(휴대폰 세로) 다음 줄로
+    FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(song?.title ?: "곡을 열어 주세요", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         song?.let { Text("${keyName(it.key, player.transpose)}조", color = Color.Gray) }
         Text(positionText(song, player), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
@@ -265,16 +287,19 @@ private fun Header(song: Song?, player: Player, onOpen: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** 설정 펼치기·접기 버튼은 모든 화면에. 작은 화면(휴대폰)은 키보드가 없어 단축키 표시를 빼 한 줄에 들어가게 */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun Transport(player: Player, enabled: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Transport(player: Player, enabled: Boolean, compact: Boolean, onToggleSettings: () -> Unit, settingsShown: Boolean) {
+    FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Button(onClick = { if (player.isPlaying) player.stop() else player.play() }, enabled = enabled) {
             Text(if (player.isPlaying) "■ 정지" else "▶ 재생", fontSize = 18.sp)
         }
-        OutlinedButton(onClick = { player.endSong() }, enabled = enabled && player.isPlaying) { Text("엔딩 (E)") }
-        FilterChip(selected = player.loop, enabled = enabled, onClick = { player.loop = !player.loop; player.applyLive() }, label = { Text("구간 반복 (L)") })
-        OutlinedButton(onClick = { player.cancelJump() }, enabled = enabled && player.pending != null) { Text("예약 취소 (Esc)") }
+        val c = compact
+        OutlinedButton(onClick = { player.endSong() }, enabled = enabled && player.isPlaying) { Text(if (c) "엔딩" else "엔딩 (E)") }
+        FilterChip(selected = player.loop, enabled = enabled, onClick = { player.loop = !player.loop; player.applyLive() }, label = { Text(if (c) "구간 반복" else "구간 반복 (L)") })
+        OutlinedButton(onClick = { player.cancelJump() }, enabled = enabled && player.pending != null) { Text(if (c) "예약 취소" else "예약 취소 (Esc)") }
+        FilterChip(selected = settingsShown, onClick = onToggleSettings, label = { Text(if (settingsShown) "설정 ▲" else "설정 ▼") })
         Spacer(Modifier.weight(1f))
         SingleChoiceSegmentedButtonRow(Modifier.width(260.dp)) {
             listOf(false to "마디 끝", true to "프레이즈 끝").forEachIndexed { i, (v, label) ->
@@ -288,7 +313,8 @@ private fun Transport(player: Player, enabled: Boolean) {
 /** 구간 버튼. 숫자 키 1~9 = 구간 첫 마디로 이동 */
 @Composable
 private fun SectionButtons(song: Song, player: Player) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // 구간이 많거나 폭이 좁으면 옆으로 넘김
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         song.sections.forEachIndexed { i, s -> OutlinedButton(onClick = { player.tapSection(i) }) { Text("${i + 1} ${s.name}") } }
     }
 }
@@ -296,6 +322,7 @@ private fun SectionButtons(song: Song, player: Player) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun Settings(
+    modifier: Modifier, compact: Boolean,
     player: Player, song: Song?, enabled: Boolean, notice: String, names: Map<NoteEvent.Part, String>,
     melodyVolume: Double, scoreOpacity: Double, hasScore: Boolean, hasSaved: Boolean,
     onStep: (Int) -> Unit, onReset: () -> Unit, onSave: () -> Unit, onLoad: () -> Unit,
@@ -305,14 +332,14 @@ private fun Settings(
 ) {
     val hasMelody = song?.melody != null
     // 세로 화면(안드로이드 16은 큰 화면에서 방향 고정 불가)에서도 보이게 줄마다 폭이 모자라면 다음 줄로
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("반주법")
-            // 맥과 같은 전체 이름, 한 줄에 들어가게 글자를 조금 작게
-            SingleChoiceSegmentedButtonRow(Modifier.width(420.dp)) {
+            // 맥과 같은 전체 이름, 한 줄에 들어가게 글자를 조금 작게. 작은 화면은 폭이 되는 만큼 넓혀 두 줄까지
+            SingleChoiceSegmentedButtonRow(if (compact) Modifier.widthIn(max = 600.dp).fillMaxWidth() else Modifier.width(420.dp)) {
                 Dynamics.entries.forEachIndexed { i, d ->
                     SegmentedButton(selected = player.dynamics == d, enabled = enabled, onClick = { player.dynamics = d; player.applyLive() },
-                        shape = SegmentedButtonDefaults.itemShape(i, 3), icon = {}) { Text(d.label, maxLines = 1, fontSize = 12.5.sp) }
+                        shape = SegmentedButtonDefaults.itemShape(i, 3), icon = {}) { Text(d.label, maxLines = if (compact) 2 else 1, fontSize = 12.5.sp) }
                 }
             }
             Small("▼", enabled) { onStep(-1) }

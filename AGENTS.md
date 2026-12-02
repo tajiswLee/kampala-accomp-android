@@ -7,6 +7,7 @@
 - `core/`: 순수 Kotlin(JVM). 맥 `Sources/AccompCore`의 Song·Chord·Conductor·Arranger를 그대로 옮긴 것과, 맥 `Player.tick()`의 음 만들기 부분을 옮긴 `Sequencer`. 안드로이드 없이 맥에서 시험: `./gradlew :core:test`
 - `app/`: 안드로이드 앱(Jetpack Compose). `ui/MainScreen.kt`가 맥 ContentView와 같은 화면(머리줄·재생 줄·구간 버튼·악보·설정), `ui/ScoreView.kt`가 맥 ScoreView·BarGrid(마디 칸 누르기, 시작 지점 0.7초 길게 누르기, 손가락 넘김, 두 손가락 확대 1~4배), `ui/SongFolder.kt`가 곡 폴더(안드로이드 폴더 선택, 권한 유지), `ui/AppSettings.kt`가 설정 한 벌·기기 저장
 - 맥과 다른 점: 곡 열기는 곡 폴더를 한 번 고르고 목록에서 곡을 고름(파일 하나만 받으면 옆의 악보 그림을 못 읽음). 안드로이드 16은 큰 화면에서 방향 고정이 안 돼 세로 화면도 지원(설정 줄은 폭이 모자라면 다음 줄로)
+- 화면 방향·크기(12/2, 0.4~0.5): 방향 고정 없음(휴대폰도 자동 회전), `configChanges`로 회전·폴드 접기/펴기 때 화면을 다시 만들지 않음(곡·재생 유지). `MainScreen`은 폭이나 높이가 600dp 미만이면 작은 화면: 설정은 「설정 ▼」로 펼쳐 악보 자리에 보이고 단축키 표시를 뺌. 큰 화면(탭·폴드 펼침)은 설정을 악보 아래 화면 높이 절반까지 보이고 「설정 ▲」로 접음. 확인: S22 실제 기기(0.4, 사용자), 폴드 펼침·휴대폰·탭 크기 에뮬레이터(0.5)
 - `app/src/main/cpp/engine.c`: 소리 엔진(C). FluidSynth 둘(악기 5채널+잔향 / 카운트인), 채널마다 크기(dB) → 잔향 → 피크 리미터(1.0) → 전체 0.8(맥 Player 경로). 사건은 샘플 시각으로 예약(단일 생산자 고리). `jni.c`가 AAudio 출력과 Kotlin 연결
 - `app/.../audio/Player.kt`: 맥 Player와 같은 이름·역할. 10ms마다 Scheduler에서 150ms 앞 사건만 엔진에 보냄
 - `core/.../Scheduler.kt`: 맥 Player.tick의 예약 계산(카운트인, 흔들기, 피아노 여리게, "없음" 빼기). `Sounds.kt`: 악기 메뉴(맥과 같은 목록, 맥 내장 자리는 GeneralUser). `Gains.kt`: 도구가 쓴 크기값
