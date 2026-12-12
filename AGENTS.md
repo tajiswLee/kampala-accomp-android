@@ -5,9 +5,10 @@
 
 ## 구조
 - `core/`: 순수 Kotlin(JVM). 맥 `Sources/AccompCore`의 Song·Chord·Conductor·Arranger를 그대로 옮긴 것과, 맥 `Player.tick()`의 음 만들기 부분을 옮긴 `Sequencer`. 안드로이드 없이 맥에서 시험: `./gradlew :core:test`
-- `app/`: 안드로이드 앱(Jetpack Compose). `ui/MainScreen.kt`가 맥 ContentView와 같은 화면(머리줄·재생 줄·구간 버튼·악보·설정), `ui/ScoreView.kt`가 맥 ScoreView·BarGrid(마디 칸 누르기, 시작 지점 0.7초 길게 누르기, 손가락 넘김, 두 손가락 확대 1~4배), `ui/SongFolder.kt`가 곡 폴더(안드로이드 폴더 선택, 권한 유지), `ui/AppSettings.kt`가 설정 한 벌·기기 저장
+- `app/`: 안드로이드 앱(Jetpack Compose). `ui/MainScreen.kt`가 맥 ContentView와 같은 화면(0.7부터 맥 A안: 툴바 | 곡 목록 · 구간 줄·악보·상태 줄 · 인스펙터, 설정 창·반주 세기 설명 창), `ui/ScoreView.kt`가 맥 ScoreView·BarGrid(마디 칸 모양 `BoxStyle` 5가지, 마디 칸 누르기, 시작 지점 0.7초 길게 누르기, 손가락 넘김, 두 손가락 확대 1~4배), `ui/SongFolder.kt`가 곡 폴더(안드로이드 폴더 선택, 권한 유지), `ui/AppSettings.kt`가 설정 한 벌·기기 저장
 - 맥과 다른 점: 곡 열기는 곡 폴더를 한 번 고르고 목록에서 곡을 고름(파일 하나만 받으면 옆의 악보 그림을 못 읽음). 안드로이드 16은 큰 화면에서 방향 고정이 안 돼 세로 화면도 지원(설정 줄은 폭이 모자라면 다음 줄로)
 - 화면 방향·크기(12/2, 0.4~0.5): 방향 고정 없음(휴대폰도 자동 회전), `configChanges`로 회전·폴드 접기/펴기 때 화면을 다시 만들지 않음(곡·재생 유지). `MainScreen`은 폭이나 높이가 600dp 미만이면 작은 화면: 설정은 「설정 ▼」로 펼쳐 악보 자리에 보이고 단축키 표시를 뺌. 큰 화면(탭·폴드 펼침)은 설정을 악보 아래 화면 높이 절반까지 보이고 「설정 ▲」로 접음. 확인: S22 실제 기기(0.4, 사용자), 폴드 펼침·휴대폰·탭 크기 에뮬레이터(0.5)
+- 화면 배치(12/12, 0.7): compact = 폭이나 높이 600dp 미만(휴대폰: 곡 목록은 창, 인스펙터는 「설정 ▼」로 악보 자리에). 좁은 탭 = compact 아니고 폭 1000dp 미만(탭 세로: 곡 목록·인스펙터 처음 접힘, 하나를 펴면 다른 쪽은 접힘). 넓은 화면(탭 가로)은 둘 다 펼침. 펼침 상태는 넓은/좁은/작은 화면마다 따로 `rememberSaveable`. 확인: 에뮬레이터 2960×1848·1848×2960 @320, 1080×2400 @420
 - `app/src/main/cpp/engine.c`: 소리 엔진(C). FluidSynth 둘(악기 5채널+잔향 / 카운트인), 채널마다 크기(dB) → 잔향 → 피크 리미터(1.0) → 전체 0.8(맥 Player 경로). 사건은 샘플 시각으로 예약(단일 생산자 고리). `jni.c`가 AAudio 출력과 Kotlin 연결
 - `app/.../audio/Player.kt`: 맥 Player와 같은 이름·역할. 10ms마다 Scheduler에서 150ms 앞 사건만 엔진에 보냄
 - `core/.../Scheduler.kt`: 맥 Player.tick의 예약 계산(카운트인, 흔들기, 피아노 여리게, "없음" 빼기). `Sounds.kt`: 악기 메뉴(맥과 같은 목록, 맥 내장 자리는 GeneralUser). `Gains.kt`: 도구가 쓴 크기값
@@ -48,6 +49,13 @@
 - TOH 음원은 개인·비상업 전용, APK에 넣지 않는다
 
 ## 진행 상황
+- 0.7(12/12, 커밋 `0286b6e`, versionCode 7): 맥 `b40e307`(템포 −/+·템포 저장)·`9b842b5`(새 화면 A안)를 옮김. 맥 핵심 로직(AccompCore)은 `a606aa4` 뒤로 안 바뀌어 기준 음 목록은 다시 뽑지 않음
+  - 템포: 툴바 − / +(40~160)와 인스펙터 슬라이더는 재생 템포만 바꿈. 「템포 저장」(Ctrl/Meta+S)만 곡 파일에 씀(`savedTempo`, 알림 "템포 N 저장함"). 조옮김·인트로 저장 때는 `savedTempo`를 씀(재생 템포가 새어 들어가지 않게). 단축키 `]` `[`로 ±1
+  - 화면: 툴바(☰ 곡 목록, 제목·조·마디 수, ▶/■, 엔딩, 구간 반복, 예약 취소, 반주 세기 ∨∧, 템포, ⚙, 패널 ▸), 곡 목록(230dp, 곡 폴더…·↻), 구간 줄(FilterChip, 재생 중 구간 강조, 이동 시점), 상태 줄(위치·주황 예약·알림), 인스펙터(310dp: 반주법·템포·가이드 멜로디·곡·악기·화면), `PrefsDialog`(곡 폴더·악기 라이브러리·설정 한 벌), `DynamicsHelpDialog`(비교표)
+  - 마디 칸 모양 `BoxStyle`: CLASSIC·THIN(기본)·CORNER·STRIP·TILE. 맥 소문자 이름과도 맞음(`of`가 대소문자 무시). 설정 한 벌 `AppSettings.boxStyle`(예전 저장본엔 없음 → null), 기기 저장 키 "boxStyle"
+  - 곡 목록은 `MainActivity.onResume`마다 다시 읽음(`resumed` 값). 곡을 열 때 재생을 멈추고, 악보 그림이 없으면 "악보 그림(…)을 찾지 못했습니다"
+  - 확인: `:core:test` 24개 통과, 정식 APK(약 60MB, v2 서명 검증) → Drive `android-apk/kampala-반주앱-0.7.apk`. 에뮬레이터에서 템포 +·저장(곡 파일 `"tempo": 79`), 반주 세기, 재생·이동 예약·구간 강조, 재생 중 조옮김 막힘, 설정 창·설명 창·칸 모양 5가지, 회전 때 패널 규칙, 실제 폴더(Download/kampala-songs) 고르기·곡 목록. **실제 기기 설치·소리·키보드 단축키는 확인 전**
+  - 빌드 환경(12/12): Android Studio 재설치(내장 JDK의 `bin/java`가 없어져 있었음, 원인 모름). 이 맥에 `timeout` 명령이 없어 에뮬레이터 부팅은 `sys.boot_completed` 반복 확인
 - 시작 지점 쉼표 건너뛰기(12/2, 0.6, 맥 `a606aa4`와 같은 동작): 시작 지점(cues)은 beat 1이어도 늘 부분 마디(`Step.Partial`)로 시작하고, 그 박 뒤 첫 음까지의 쉼표를 건너뜀(`Song.leadingRest`). 시작 지점으로 넘어가기로 정해진 마디(`Conductor.willJumpToCueAfterCurrent`)는 끝 쉼표(`Song.trailingRest`)만큼 일찍 끊음(`Scheduler.cutTail`: 끊는 곳 20ms 앞에 울리던 음을 떼고 그 뒤 누름은 버림). 카운트인은 시작 박 수만큼. `Sequencer.Step.beats`는 Double. 시험 24개 통과(새 시험 `cueSkipsRests`·`schedulerCutsTailBeforeCue`, 기준 음 목록에 「그가 오신 이유」 추가 — 기존 곡 기준 목록은 바뀌지 않음). 기준 음 목록은 맥 커밋 `a606aa4`에서 뽑음. 실제 기기 청취 전
 - 아이콘(11/29): 맥 assets/AppIcon.png(A안)에서 뽑은 적응형 아이콘(배경 그라데이션 `res/drawable/ic_launcher_background.xml`, 앞층·단색 `res/drawable-nodpi/ic_launcher_foreground.png`). 앱 이름은 맥과 같은 kampala-반주앱
 - A5(11/29): 정식 APK(`./gradlew :app:assembleRelease` → `app/build/outputs/apk/release/app-release.apk`, 약 60MB, APK 서명 v2). 서명 키 `release-key/`(git 제외, **이 맥에만 — 잃으면 같은 앱으로 업데이트 못 하고 지웠다 다시 설치**, 다른 곳에 따로 보관 권장). 시험용 실행 인자·크기 로그는 디버그 빌드에서만. 탭의 디버그 앱을 지우고 정식 APK 설치(사용자 승인). Google Drive 폴더를 곡 폴더로 고를 수 있음(사용자 확인)
