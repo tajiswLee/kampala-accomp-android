@@ -31,7 +31,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -52,7 +57,7 @@ private const val HOLD_MS = 700L // 맥과 같은 0.7초
  * 맥의 휠 대신: 한 손가락 스크롤, 두 손가락 벌리기·오므리기로 1~4배 확대(확대하면 좌우로도 넘김).
  */
 @Composable
-fun ScoreView(image: ImageBitmap, boxes: List<List<Double>>, player: Player, opacity: Float, cues: Map<Int, String>, modifier: Modifier = Modifier) {
+fun ScoreView(image: ImageBitmap, boxes: List<List<Double>>, player: Player, opacity: Float, cues: Map<Int, String>, style: BoxStyle, modifier: Modifier = Modifier) {
     var zoom by remember { mutableFloatStateOf(1f) }
     BoxWithConstraints(modifier) {
         val w = maxWidth * zoom
@@ -76,7 +81,7 @@ fun ScoreView(image: ImageBitmap, boxes: List<List<Double>>, player: Player, opa
             Box(Modifier.size(w, h)) {
                 Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, alpha = opacity)
                 boxes.forEachIndexed { i, b ->
-                    BarCell(i + 1, player, cues[i + 1],
+                    BarCell(i + 1, player, cues[i + 1], style,
                         Modifier.offset(w * b[0].toFloat(), h * b[1].toFloat()).size(w * (b[2] - b[0]).toFloat(), h * (b[3] - b[1]).toFloat()))
                 }
             }
@@ -84,31 +89,75 @@ fun ScoreView(image: ImageBitmap, boxes: List<List<Double>>, player: Player, opa
     }
 }
 
+/** 악보 위 마디 칸 모양(맥 BoxStyle과 같은 5가지, 12/12). 기능(누르기·길게 누르기·예약·시작 지점)은 모두 같음 */
+enum class BoxStyle(val label: String) {
+    CLASSIC("기존 (진한 테두리)"), THIN("얇은 선"), CORNER("모서리 표시"), STRIP("아래 띠"), TILE("교대 바탕");
+    companion object { fun of(name: String?) = entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
+}
+
+private val SBlue = Color(0xFF388ADE)
+private val SOrange = Color(0xFFF09E26)
+private val SGray = Color(0xFF878780)
+private val SGreen = Color(0xFF34C759)
+private val CueGreen = Color(0xFF1C9E75)
+private val CurrentText = Color(0xFF175EA6)
+
 /**
- * 마디 칸: 파란 테두리(2), 누른 곳(이동 예약) 붉은 테두리(6), 지금 마디는 옅게 칠함.
- * 왼쪽 위에 칸 번호(파란 바탕). 시작 지점(cues) 마디는 그 옆에 초록 ▶ 표시, 0.7초 이상 누르면 녹색으로 칠해지고 그 지점부터 시작.
+ * 마디 칸. 왼쪽 위 칸 번호(앱이 인식한 순서 = 곡 파일 마디 번호, 악보에 인쇄된 번호와 다를 수 있음),
+ * 시작 지점(cues) 마디는 초록 ▶ 표시, 0.7초 이상 누르면 녹색으로 칠해지고 그 지점부터 시작. 모양은 style(맥과 같음)
  */
 @Composable
-private fun BarCell(bar: Int, player: Player, cueName: String?, modifier: Modifier) {
+private fun BarCell(bar: Int, player: Player, cueName: String?, style: BoxStyle, modifier: Modifier) {
     val current = player.currentBar == bar
     val target = player.pending?.bar == bar
-    val fill = when {
-        player.cueBar == bar -> Green.copy(alpha = 0.35f)
-        current -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-        else -> Color.Transparent
-    }
-    Box(
-        modifier.background(fill)
-            .border(if (target) 6.dp else 2.dp, if (target) Color.Red else Blue.copy(alpha = 0.7f))
-            .pointerInput(bar, cueName) { tapOrHold(cueName != null, { player.tap(bar) }, { player.hold(bar) }) },
-    ) {
-        // 칸 번호(앱이 인식한 순서 = 곡 파일 마디 번호, 악보에 인쇄된 마디 번호와 다를 수 있음) + 시작 지점 이름
-        Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("$bar", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.background(Blue.copy(alpha = 0.75f), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp))
-            if (cueName != null) {
-                Text("▶ $cueName", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+    val cue = player.cueBar == bar
+    // 칸 바탕 칠(모양 공통): 길게 눌러 고름 초록 > 예약 주황 > 지금 파랑
+    fun tint(c: Float, t: Float) = when { cue -> SGreen.copy(alpha = 0.3f); target -> SOrange.copy(alpha = t); current -> SBlue.copy(alpha = c); else -> Color.Transparent }
+    Box(modifier.pointerInput(bar, cueName) { tapOrHold(cueName != null, { player.tap(bar) }, { player.hold(bar) }) }) {
+        val deco = when (style) {
+            BoxStyle.CLASSIC -> Modifier.fillMaxSize()
+                .background(if (cue) Green.copy(alpha = 0.35f) else if (current) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                .border(if (target) 6.dp else 2.dp, if (target) Color.Red else Blue.copy(alpha = 0.7f))
+            BoxStyle.THIN -> RoundedCornerShape(6.dp).let { sh ->
+                Modifier.fillMaxSize().padding(2.dp).background(tint(0.12f, 0.10f), sh)
+                    .border(if (target) 2.5.dp else if (current) 1.5.dp else 1.dp, if (target) SOrange else if (current) SBlue else SBlue.copy(alpha = 0.38f), sh)
+            }
+            BoxStyle.CORNER -> Modifier.fillMaxSize().padding(2.dp).background(tint(0.10f, 0.10f)).drawBehind {
+                val l = minOf(10.dp.toPx(), size.width / 2, size.height / 2)
+                val c = if (target) SOrange else if (current) SBlue else SGray.copy(alpha = 0.45f)
+                val sw = (if (target || current) 2.5.dp else 1.5.dp).toPx()
+                listOf(Triple(0f, 0f, 1f to 1f), Triple(size.width, 0f, -1f to 1f), Triple(0f, size.height, 1f to -1f), Triple(size.width, size.height, -1f to -1f))
+                    .forEach { (x, y, d) ->
+                        drawLine(c, Offset(x + d.first * l, y), Offset(x, y), sw, StrokeCap.Round)
+                        drawLine(c, Offset(x, y), Offset(x, y + d.second * l), sw, StrokeCap.Round)
+                    }
+            }
+            BoxStyle.STRIP -> Modifier.fillMaxSize().background(if (cue) SGreen.copy(alpha = 0.25f) else Color.Transparent).drawBehind {
+                val bh = (if (target || current) 7.dp else 5.dp).toPx(); val inset = 4.dp.toPx()
+                drawRoundRect(if (target) SOrange else if (current) SBlue else SGray.copy(alpha = 0.25f),
+                    Offset(inset, size.height - bh), Size(size.width - inset * 2, bh), CornerRadius(bh / 2))
+            }
+            BoxStyle.TILE -> RoundedCornerShape(4.dp).let { sh ->
+                val base = if (bar % 2 == 1) SBlue.copy(alpha = 0.08f) else SGray.copy(alpha = 0.06f)
+                Modifier.fillMaxSize().padding(2.dp).background(if (cue || target || current) tint(0.16f, 0.18f) else base, sh)
+                    .border(2.dp, if (target) SOrange else Color.Transparent, sh)
+            }
+        }
+        Box(deco)
+        if (style == BoxStyle.CLASSIC) {
+            Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("$bar", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.background(Blue.copy(alpha = 0.75f), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp))
+                if (cueName != null) Text("▶ $cueName", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.background(Green, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp))
+            }
+        } else {
+            Row(Modifier.align(if (style == BoxStyle.STRIP) Alignment.BottomStart else Alignment.TopStart)
+                .padding(horizontal = 6.dp, vertical = if (style == BoxStyle.STRIP) 9.dp else 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("$bar", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = if (current) CurrentText else SGray)
+                if (cueName != null) Text("▶ $cueName", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.background(CueGreen, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 1.dp))
             }
         }
     }
