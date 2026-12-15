@@ -69,6 +69,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
@@ -246,7 +247,8 @@ fun MainScreen(player: Player, prefs: Prefs, initial: SongSource? = null, resume
             Key.LeftBracket -> { nudgeTempo(-1); true }
             Key.M -> { if (song?.melody != null) { player.melodyOn = !player.melodyOn; player.applyLive() }; true }
             else -> {
-                val n = (e.key.keyCode - Key.One.keyCode).toInt()
+                // Key.keyCode는 실제 키 번호가 위 32비트에 있어 그대로 빼면 안 됨. 여기서 안 쓰는 키(음량 등)는 false로 시스템에 넘김
+                val n = e.key.nativeKeyCode - Key.One.nativeKeyCode
                 if (n in 0..8 && n < (song?.sections?.size ?: 0)) { player.tapSection(n); true } else false
             }
         }
