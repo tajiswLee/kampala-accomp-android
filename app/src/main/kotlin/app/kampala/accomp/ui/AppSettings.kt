@@ -21,7 +21,7 @@ data class AppSettings(
     companion object {
         /** 초기값(사용자 지정 11/28, 맥과 같음): 가이드 멜로디 피아노(YDP), 반주법 풀, 가이드 멜로디·카운트인 켬 */
         val factory = AppSettings(
-            lead = "피아노 (YDP 그랜드)", piano = "YDP 그랜드", bass = "핑거 베이스 (GeneralUser)",
+            lead = "피아노 (YDP 그랜드)", piano = "Salamander 그랜드 (sfz)", bass = "핑거 베이스 (GeneralUser)",
             pad = "느린 스트링 (MuseScore)", drums = "스탠다드 (GeneralUser)",
             dynamics = Dynamics.FULL.ordinal, melodyOn = true, melodyVolume = 1.0, countIn = true, atPhraseEnd = false, scoreOpacity = 0.6,
             boxStyle = "THIN")
@@ -42,6 +42,9 @@ class Prefs(private val p: SharedPreferences) {
     var melodyVolume: Double
         get() = p.getFloat("melodyVolume", 1f).toDouble(); set(v) = p.edit().putFloat("melodyVolume", v.toFloat()).apply()
     fun sound(key: String, default: String): String = p.getString("sound.$key", default)!!
+    /** 새 기본 건반(Salamander, 12/16)으로 한 번 바꿨는지 */
+    var pianoDefaultMoved: Boolean
+        get() = p.getBoolean("pianoDefaultMoved", false); set(v) = p.edit().putBoolean("pianoDefaultMoved", v).apply()
     fun setSound(key: String, name: String) = p.edit().putString("sound.$key", name).apply()
     var saved: String?
         get() = p.getString("savedSettings", null); set(v) = p.edit().putString("savedSettings", v).apply()

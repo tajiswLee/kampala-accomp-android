@@ -198,6 +198,8 @@ fun MainScreen(player: Player, prefs: Prefs, initial: SongSource? = null, resume
     // 악기 라이브러리 폴더 고르기(맥 chooseFolder·setFolder): 그 자리의 sf2를 복사하지 않고 씀
     fun setLibrary(lib: SoundLibrary, tree: String?) {
         prefs.soundFolder = tree
+        moveDefaultPiano(prefs, lib)
+        soundNames(prefs)[NoteEvent.Part.PIANO]?.let { n -> if (n != names.value[NoteEvent.Part.PIANO]) setSound(NoteEvent.Part.PIANO, n) }
         player.useLibrary(lib)
         warnMissing(NoteEvent.Part.entries.map { choice(it, names.value.getValue(it)) })
     }
@@ -604,7 +606,7 @@ private fun PrefsDialog(
                     Small("기본 폴더", idle && !isDefaultSoundFolder, onDefaultSoundFolder)
                     Small("폴더 선택…", idle, onChooseSoundFolder)
                 }
-                Text("sf2 음원 파일이 들어 있는 폴더. 고른 음원이 없으면 기본 음원으로 연주합니다.", fontSize = 12.sp, color = Color.Gray)
+                Text("sf2·sfz 음원 파일이 들어 있는 폴더. 고른 음원이 없으면 기본 음원으로 연주합니다.", fontSize = 12.sp, color = Color.Gray)
                 Header("설정 한 벌")
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -729,6 +731,22 @@ fun defaultSoundDir(context: android.content.Context) = java.io.File(context.fil
 /** 저장된 악기 라이브러리(고른 폴더, 없거나 권한이 없어졌으면 기본 폴더) */
 fun soundLibrary(context: android.content.Context, prefs: Prefs): SoundLibrary =
     prefs.soundFolder?.let { u -> runCatching { TreeLibrary(context, Uri.parse(u)) }.getOrNull() } ?: DirLibrary(defaultSoundDir(context))
+
+/**
+ * 예전 기본 건반(YDP)을 쓰던 기기를 새 기본 건반으로 한 번만 바꿈. 바꾼 뒤 YDP를 다시 고르면 그것을 지킴.
+ * 새 음원이 폴더에 없고 YDP가 있으면 YDP를 그대로 씀(업데이트했더니 기본 피아노로 바뀌는 일이 없게)
+ */
+fun moveDefaultPiano(prefs: Prefs, library: SoundLibrary) {
+    if (prefs.pianoDefaultMoved) return
+    val k = key(NoteEvent.Part.PIANO)
+    val new = Sounds.defaults.getValue(NoteEvent.Part.PIANO)
+    val ydp = Sounds.pianos.first { it.name == "YDP 그랜드" }
+    val now = prefs.sound(k, "")
+    if (library.has(new.file!!)) {
+        if (now == ydp.name) prefs.setSound(k, new.name)
+        prefs.pianoDefaultMoved = true
+    } else if (now == "" && library.has(ydp.file!!)) prefs.setSound(k, ydp.name)
+}
 
 /** 저장된 악기 이름(없으면 초기값) */
 fun soundNames(prefs: Prefs): Map<NoteEvent.Part, String> {

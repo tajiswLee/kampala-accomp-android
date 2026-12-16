@@ -1,6 +1,7 @@
 // 안드로이드 연결: engine.c를 AAudio 출력에 물리고 Kotlin(NativeEngine)에 함수를 내놓는다.
 // 출력 장치가 바뀌거나 끊기면(이어폰 연결 등) 새 스트림을 연다(맥 Player의 출력 장치 변경 처리와 같은 역할).
 #include "engine.h"
+#include "sfz_files.h"
 #include <fluidsynth.h>
 #include <aaudio/AAudio.h>
 #include <android/log.h>
@@ -103,6 +104,20 @@ JNIEXPORT jint JNICALL FN(loadClickSf2)(JNIEnv *env, jobject o, jlong h, jstring
 
 JNIEXPORT jint JNICALL FN(select)(JNIEnv *env, jobject o, jlong h, jint ch, jint sfid, jint program, jboolean drum, jfloat gainDb) {
     return eng_select(N->eng, ch, sfid, program, drum, gainDb);
+}
+
+JNIEXPORT jint JNICALL FN(selectSfz)(JNIEnv *env, jobject o, jlong h, jint ch, jstring path, jfloat gainDb) {
+    const char *s = (*env)->GetStringUTFChars(env, path, NULL);
+    int r = eng_select_sfz(N->eng, ch, s, gainDb);
+    (*env)->ReleaseStringUTFChars(env, path, s);
+    if (r != 0) LOGE("sfz 음원을 읽지 못함");
+    return r;
+}
+
+JNIEXPORT void JNICALL FN(addSfzFile)(JNIEnv *env, jclass c, jstring path, jint fd) {
+    const char *s = (*env)->GetStringUTFChars(env, path, NULL);
+    sfz_files_add(s, fd);
+    (*env)->ReleaseStringUTFChars(env, path, s);
 }
 
 JNIEXPORT void JNICALL FN(setVolume)(JNIEnv *env, jobject o, jlong h, jint ch, jfloat v) { eng_set_volume(N->eng, ch, v); }

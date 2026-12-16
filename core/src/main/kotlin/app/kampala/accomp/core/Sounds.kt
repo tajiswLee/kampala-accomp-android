@@ -8,7 +8,7 @@ package app.kampala.accomp.core
  */
 data class SoundChoice(
     val name: String,
-    /** 악기 라이브러리 폴더 안의 파일 이름. null이면 앱에 든 GeneralUser */
+    /** 악기 라이브러리 폴더 안의 파일 이름(하위 폴더는 "폴더/파일"). null이면 앱에 든 GeneralUser */
     val file: String?,
     val program: Int,
     val gain: Float,
@@ -32,12 +32,13 @@ object Sounds {
         SoundChoice("업라이트 KW 밝은 소리", "UprightPianoKW-Bright.sf2", 0, Gains.piano[2]),
         SoundChoice("MuseScore 그랜드", MS, 0, Gains.piano[3]),
         SoundChoice("YDP 그랜드", "YDP-Grand.sf2", 0, Gains.piano[4]),
-        SoundChoice("TOH 콘서트 그랜드", TOH, 0, Gains.piano[5]),
-        SoundChoice("TOH 나일론 기타", TOH, 24, Gains.piano[6]),
-        SoundChoice("TOH 스틸 기타", TOH, 25, Gains.piano[7]),
-        SoundChoice("스패니시 클래식 기타", "SpanishClassicalGuitar.sf2", 0, Gains.piano[8]),
-        SoundChoice("FSBS 일렉 기타 클린", "EGuitarFSBS-clean-small.sf2", 0, Gains.piano[9]),
-        SoundChoice("FSBS 일렉 기타 재즈", "EGuitarFSBS-jazz-small.sf2", 0, Gains.piano[10]),
+        SoundChoice("Salamander 그랜드 (sfz)", "AccurateSalamander-V6.3/sfz_live/Accurate-SalamanderGrandPiano_flat.Recommended.sfz", 0, Gains.piano[5]),
+        SoundChoice("TOH 콘서트 그랜드", TOH, 0, Gains.piano[6]),
+        SoundChoice("TOH 나일론 기타", TOH, 24, Gains.piano[7]),
+        SoundChoice("TOH 스틸 기타", TOH, 25, Gains.piano[8]),
+        SoundChoice("스패니시 클래식 기타", "SpanishClassicalGuitar.sf2", 0, Gains.piano[9]),
+        SoundChoice("FSBS 일렉 기타 클린", "EGuitarFSBS-clean-small.sf2", 0, Gains.piano[10]),
+        SoundChoice("FSBS 일렉 기타 재즈", "EGuitarFSBS-jazz-small.sf2", 0, Gains.piano[11]),
     )
     val pads = listOf(
         SoundChoice("웜 패드 (GeneralUser)", null, 89, Gains.pad[0]),
@@ -90,9 +91,9 @@ object Sounds {
         NoteEvent.Part.PAD to pads, NoteEvent.Part.DRUMS to drumKits,
     )
 
-    /** 초기값(맥과 같음): 멜로디 피아노(YDP) · 건반 YDP 그랜드 · 핑거 베이스(GeneralUser) · 느린 스트링(MuseScore) · 스탠다드 드럼(GeneralUser) */
+    /** 초기값(맥과 같음): 멜로디 피아노(YDP) · 건반 Salamander 그랜드(sfz, 사용자 선택 12/16) · 핑거 베이스(GeneralUser) · 느린 스트링(MuseScore) · 스탠다드 드럼(GeneralUser) */
     val defaults: Map<NoteEvent.Part, SoundChoice> = mapOf(
-        NoteEvent.Part.MELODY to leads[2], NoteEvent.Part.PIANO to pianos[4], NoteEvent.Part.BASS to basses[0],
+        NoteEvent.Part.MELODY to leads[2], NoteEvent.Part.PIANO to pianos[5], NoteEvent.Part.BASS to basses[0],
         NoteEvent.Part.PAD to pads[2], NoteEvent.Part.DRUMS to drumKits[0],
     )
 }

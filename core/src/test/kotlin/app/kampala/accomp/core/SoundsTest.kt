@@ -12,10 +12,10 @@ class SoundsTest {
         assertTrue(Sounds.basses.last().off && Sounds.pads.last().off && Sounds.drumKits.last().off)
         assertTrue(Sounds.pianos.none { it.off } && Sounds.leads.none { it.off })
         // 메뉴 크기는 맥과 같음(맥 내장 자리는 GeneralUser로)
-        assertEquals(listOf(11, 12, 7, 8, 9), listOf(Sounds.pianos, Sounds.pads, Sounds.leads, Sounds.basses, Sounds.drumKits).map { it.size })
+        assertEquals(listOf(12, 12, 7, 8, 9), listOf(Sounds.pianos, Sounds.pads, Sounds.leads, Sounds.basses, Sounds.drumKits).map { it.size })
         // 첫 음원(파일이 없을 때 대신 쓰는 것)은 모두 앱에 든 GeneralUser
         assertTrue(Sounds.menus.values.all { it[0].file == null && !it[0].off })
-        assertEquals(listOf("피아노 (YDP 그랜드)", "YDP 그랜드", "핑거 베이스 (GeneralUser)", "느린 스트링 (MuseScore)", "스탠다드 (GeneralUser)"),
+        assertEquals(listOf("피아노 (YDP 그랜드)", "Salamander 그랜드 (sfz)", "핑거 베이스 (GeneralUser)", "느린 스트링 (MuseScore)", "스탠다드 (GeneralUser)"),
             listOf(NoteEvent.Part.MELODY, NoteEvent.Part.PIANO, NoteEvent.Part.BASS, NoteEvent.Part.PAD, NoteEvent.Part.DRUMS).map { Sounds.defaults.getValue(it).name })
     }
 

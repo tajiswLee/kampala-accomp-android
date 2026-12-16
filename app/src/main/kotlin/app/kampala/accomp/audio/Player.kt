@@ -94,6 +94,12 @@ class Player(private val builtIn: File, library: SoundLibrary, initialSounds: Ma
         val c = if (available(want)) want else Sounds.menus.getValue(part)[0]
         if (c.off) { engine.select(ch, -1, 0, false, 0f); return }
         val path = c.file?.let { library.path(it) } ?: builtIn.path
+        if (path.endsWith(".sfz", ignoreCase = true)) {
+            if (engine.selectSfz(ch, path, c.gain)) { if (part == NoteEvent.Part.MELODY) engine.setVolume(ch, melodyVolume); return }
+            val b = Sounds.menus.getValue(part)[0] // 읽지 못하면 기본 음원
+            engine.select(ch, engine.loadSf2(builtIn.path), b.program, b.percussion, b.gain)
+            return
+        }
         val id = engine.loadSf2(path)
         engine.select(ch, id, c.program, c.percussion, c.gain)
         if (part == NoteEvent.Part.MELODY) engine.setVolume(ch, melodyVolume)

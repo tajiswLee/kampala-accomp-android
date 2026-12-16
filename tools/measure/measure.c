@@ -9,6 +9,7 @@
 int main(int argc, char **argv) {
     const double rate = 48000;
     Engine *e = eng_create(rate);
+    eng_set_offline(e);
     FILE *cf = fopen(argv[1], "r");
     char line[2048];
     while (fgets(line, sizeof line, cf)) {
@@ -16,6 +17,7 @@ int main(int argc, char **argv) {
         if (sscanf(line, "click %1799s", path) == 1) { eng_load_click_sf2(e, path); continue; }
         if (sscanf(line, "%d %1799s %d %d %f", &ch, path, &prog, &drum, &g) != 5) continue;
         if (strcmp(path, "-") == 0) { eng_select(e, ch, -1, 0, 0, 0); continue; }
+        if (strstr(path, ".sfz")) { if (eng_select_sfz(e, ch, path, g) != 0) { fprintf(stderr, "음원 실패: %s\n", path); return 2; } continue; }
         int id = eng_load_sf2(e, path);
         if (id < 0 || eng_select(e, ch, id, prog, drum, g) != 0) { fprintf(stderr, "음원 실패: %s %d\n", path, prog); return 2; }
     }

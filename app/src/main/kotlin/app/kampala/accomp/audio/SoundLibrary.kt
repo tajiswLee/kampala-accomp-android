@@ -29,13 +29,15 @@ class DirLibrary(val dir: File) : SoundLibrary {
 }
 
 class TreeLibrary(private val context: Context, val tree: Uri) : SoundLibrary {
-    private val files: Map<String, Uri> = list()
+    private val files: Map<String, Uri> = list(DocumentsContract.getTreeDocumentId(tree))
+    private val subfolders = HashMap<String, Map<String, Uri>>()
+    private val sfzPaths = HashMap<String, String>()
     private val open = HashMap<String, ParcelFileDescriptor>()
 
     override val label: String = DocumentsContract.getTreeDocumentId(tree).replace("primary:", "내장 저장공간/")
 
-    private fun list(): Map<String, Uri> {
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+    private fun list(folderId: String): Map<String, Uri> {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folderId)
         val out = HashMap<String, Uri>()
         runCatching {
             context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -49,12 +51,41 @@ class TreeLibrary(private val context: Context, val tree: Uri) : SoundLibrary {
     /** 폴더에 든 sf2 수(화면 안내용) */
     val sf2Count: Int get() = files.keys.count { it.endsWith(".sf2", ignoreCase = true) }
 
-    override fun has(fileName: String) = fileName in files
+    /** "폴더/폴더" 안의 파일들(한 번 읽으면 기억) */
+    @Synchronized
+    private fun folder(path: String): Map<String, Uri> = if (path.isEmpty()) files else subfolders.getOrPut(path) {
+        folder(path.substringBeforeLast('/', ""))[path.substringAfterLast('/')]?.let { list(DocumentsContract.getDocumentId(it)) } ?: emptyMap()
+    }
+
+    private fun find(path: String): Uri? = folder(path.substringBeforeLast('/', ""))[path.substringAfterLast('/')]
+
+    override fun has(fileName: String) = find(fileName) != null
+
+    /** sfz와 그 안에 적힌 샘플을 모두 열어 번호를 소리 엔진에 알리고, 엔진이 쓸 경로를 돌려줌 */
+    private fun sfzPath(fileName: String): String? = sfzPaths[fileName] ?: run {
+        val root = "/sfzfd/${nextRoot.incrementAndGet()}"
+        val text = runCatching { context.contentResolver.openInputStream(find(fileName) ?: return null)?.use { it.readBytes().decodeToString() } }.getOrNull() ?: return null
+        val base = fileName.substringBeforeLast('/', "")
+        val samples = Regex("""sample=(.+?\.(?:flac|wav|ogg|aiff?))""", RegexOption.IGNORE_CASE).findAll(text).map { it.groupValues[1].replace('\\', '/') }.toSet()
+        for (f in samples.map { normalize("$base/$it") } + fileName) {
+            val pfd = find(f)?.let { u -> runCatching { context.contentResolver.openFileDescriptor(u, "r") }.getOrNull() } ?: continue
+            open[f] = pfd
+            NativeEngine.addSfzFile("$root/$f", pfd.fd)
+        }
+        "$root/$fileName".also { sfzPaths[fileName] = it }
+    }
+
+    private fun normalize(path: String): String {
+        val out = ArrayList<String>()
+        for (p in path.split('/')) when (p) { "", "." -> {}; ".." -> out.removeLastOrNull(); else -> out += p }
+        return out.joinToString("/")
+    }
 
     @Synchronized
     override fun path(fileName: String): String? {
+        if (fileName.endsWith(".sfz", ignoreCase = true)) return sfzPath(fileName)
         open[fileName]?.let { return "fd:${it.fd}" }
-        val uri = files[fileName] ?: return null
+        val uri = find(fileName) ?: return null
         val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull() ?: return null
         open[fileName] = pfd
         return "fd:${pfd.fd}"
@@ -62,4 +93,6 @@ class TreeLibrary(private val context: Context, val tree: Uri) : SoundLibrary {
 
     @Synchronized
     override fun close() { open.values.forEach { runCatching { it.close() } }; open.clear() }
+
+    private companion object { val nextRoot = java.util.concurrent.atomic.AtomicInteger() }
 }

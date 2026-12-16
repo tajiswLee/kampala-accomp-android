@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """악기 메뉴의 음원마다 크기(dB)를 맥 기준값에 맞춰 core/.../Gains.kt에 쓴다.
 
-맥에서 안드로이드 소리 엔진(engine.c)을 FluidSynth 맥판(같은 2.6.3)으로 오프라인 렌더해 잰다(소리 안 남).
+맥에서 안드로이드 소리 엔진(engine.c)을 FluidSynth 맥판(같은 2.6.3)·sfizz로 오프라인 렌더해 잰다(소리 안 남).
 기준: 맥 앱 기본값, 「주님의 선하심」 풀 반주·멜로디 켬·카운트인 끔, 앞 12초, 0.5초 최대값 평균(맥 band 측정, 11/28)
 사용: tools/measure/calibrate.py <측정도구> <사건파일> <음원폴더> <GeneralUser.sf2>
 """
@@ -14,7 +14,7 @@ TARGET = {"piano": 0.31, "bass": 0.35, "pad": 0.09, "melody": 0.23, "drums": 0.2
 CH = {"piano": 0, "bass": 1, "pad": 2, "melody": 3, "drums": 4}
 MENU = {"piano": "pianos", "pad": "pads", "melody": "leads", "bass": "basses", "drums": "drumKits"}
 GAIN_NAME = {"piano": "piano", "pad": "pad", "melody": "lead", "bass": "bass", "drums": "drums"}
-DEFAULT = {"melody": 2, "piano": 4, "bass": 0, "pad": 2, "drums": 0}  # Sounds.defaults와 같은 위치
+DEFAULT = {"melody": 2, "piano": 5, "bass": 0, "pad": 2, "drums": 0}  # Sounds.defaults와 같은 위치
 
 measure, events, folder, builtin = sys.argv[1:5]
 text = open(SOUNDS, encoding="utf-8").read()
