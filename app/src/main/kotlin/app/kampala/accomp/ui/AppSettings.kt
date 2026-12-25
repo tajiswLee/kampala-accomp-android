@@ -2,6 +2,8 @@ package app.kampala.accomp.ui
 
 import android.content.SharedPreferences
 import app.kampala.accomp.core.Dynamics
+import app.kampala.accomp.core.ScoreFit
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** 앱 설정 한 벌(맥 AppSettings와 같은 항목). "설정 초기화"는 factory, "현재 설정 저장/불러오기"는 한 벌을 기기에 둠 */
@@ -54,6 +56,18 @@ class Prefs(private val p: SharedPreferences) {
     /** 악보 마디 칸 모양(맥 boxStyle, 기본 얇은 선) */
     var boxStyle: BoxStyle
         get() = BoxStyle.of(p.getString("boxStyle", null)) ?: BoxStyle.THIN; set(v) = p.edit().putString("boxStyle", v.name).apply()
+    /** 악보 맞춤: 너비·한눈에·두 단 */
+    var scoreFit: ScoreFit
+        get() = ScoreFit.entries.firstOrNull { it.name == p.getString("scoreFit", null) } ?: ScoreFit.WIDTH; set(v) = p.edit().putString("scoreFit", v.name).apply()
+    /** 페달 동작: 오른쪽(→·Page Down), 왼쪽(←·Page Up) */
+    var rightPedal: PedalAction
+        get() = PedalAction.of(p.getString("rightPedal", null)) ?: PedalAction.NEXT_SECTION; set(v) = p.edit().putString("rightPedal", v.name).apply()
+    var leftPedal: PedalAction
+        get() = PedalAction.of(p.getString("leftPedal", null)) ?: PedalAction.REPEAT_SECTION; set(v) = p.edit().putString("leftPedal", v.name).apply()
+    /** 그날 부를 곡 순서(파일 이름) */
+    var setlist: List<SetItem>
+        get() = runCatching { JSONArray(p.getString("setlist", "[]")).let { a -> List(a.length()) { SetItem(a.getString(it)) } } }.getOrDefault(emptyList())
+        set(v) = p.edit().putString("setlist", JSONArray(v.map { it.file }).toString()).apply()
     var songFolder: String?
         get() = p.getString("songFolder", null); set(v) = p.edit().putString("songFolder", v).apply()
 }

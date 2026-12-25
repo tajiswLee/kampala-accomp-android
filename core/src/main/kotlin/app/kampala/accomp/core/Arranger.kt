@@ -51,7 +51,7 @@ class Arranger {
             val bassPc = (c.bass + transpose + 120) % 12
             val start = seg.startBeat.toDouble()
             val end = (seg.startBeat + seg.beats).toDouble()
-            voicing = voice(c.intervals.map { (root + it) % 12 }, voicing)
+            voicing = voice(c.handIntervals.map { (root + it) % 12 }, voicing)
             val lh = 45 + (root + 3) % 12             // 왼손 근음 A2~G#3
 
             // 패드: 소프트에서 조금 크게
@@ -205,6 +205,8 @@ class Arranger {
                     if (score < bestScore) { best = notes; bestScore = score }
                 }
             }
+            // 9·13화음 등은 적힌 순서대로 쌓으면 음역을 넘을 수 있음 → 음 이름 순으로 촘촘히
+            if (best.isEmpty() && pcs != pcs.sorted()) return voice(pcs.sorted(), previous)
             return best
         }
     }

@@ -7,7 +7,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlin.math.abs
 import kotlin.math.floor
 
 /** 곡 파일(format 1, 마디 묶음 measures 또는 목록 셋). 형식 기준: 맥 저장소 skills/score-to-song/SKILL.md. 맥 Song.swift와 같은 필드·규칙. */
@@ -31,6 +30,8 @@ data class Song(
     val barBoxes: List<List<Double>>? = null,
     /** 길게 눌러 시작할 수 있는 지점(사용자가 곡 파일에 적은 것만) */
     val cues: List<Cue>? = null,
+    /** 페르마타(늘임표)가 붙은 박. 동작은 Fermata.kt */
+    val fermatas: List<Fermata>? = null,
 ) {
     @Serializable
     data class Section(val name: String, val start: Int)
@@ -106,6 +107,41 @@ data class Song(
         return out
     }
 
+    /** 곡의 박자 = 가장 많은 마디 박 수 */
+    val meter: Int
+        get() = bars.indices.groupingBy { bar(it + 1).beats }.eachCount().entries
+            .maxWithOrNull(compareBy({ it.value }, { it.key }))?.key ?: 4
+
+    /**
+     * 그 마디부터 시작할 때 셀 카운트인 박 수: 박자만큼. 못갖춘마디는 남은 박만(4/4에서 1박짜리 첫 마디면 3).
+     * 못갖춘마디 = 첫 마디, 또는 바로 앞 마디와 합쳐 한 마디가 되는 짧은 마디(중간에 2/4로 바뀐 마디는 아님)
+     */
+    fun countInBeats(number: Int): Int {
+        val n = bar(number).beats
+        val m = meter
+        if (n < m && (number == 1 || bar(number - 1).beats + n == m)) return m - n
+        return maxOf(n, m)
+    }
+
+    /** 연주나 화면 표시 중에 앱이 멈출 수 있는 내용을 열 때 걸러 이유를 알림(자세한 검사는 check_song.py) */
+    private fun validated(): Song {
+        fun fail(why: String): Nothing = throw IllegalArgumentException(why)
+        val n = bars.size
+        fun inRange(r: List<Int>) = r.size == 2 && 1 <= r[0] && r[0] <= r[1] && r[1] <= n
+        if (n == 0) fail("마디가 없습니다.")
+        bars.indexOfFirst { words(it).isEmpty() }.let { if (it >= 0) fail("${it + 1}마디가 비어 있습니다.") }
+        if (order.isEmpty()) fail("연주 순서(order)가 비어 있습니다.")
+        order.firstOrNull { !inRange(it) }?.let { fail("연주 순서(order)의 ${it}가 맞지 않습니다. 곡은 1~${n}마디입니다.") }
+        introBars?.let { if (!inRange(it)) fail("인트로(introBars) ${it}가 맞지 않습니다. 곡은 1~${n}마디입니다.") }
+        val starts = sections.map { it.start }
+        if (starts.any { it !in 1..n } || starts.zipWithNext().any { (a, b) -> a >= b })
+            fail("구간(sections) 시작 마디 ${starts}가 순서대로가 아니거나 1~${n}마디를 벗어납니다.")
+        barBoxes?.indexOfFirst { it.size != 4 }?.let { if (it >= 0) fail("${it + 1}마디 칸(box)은 숫자 4개여야 합니다.") }
+        if (tempo !in 20.0..300.0) fail("템포 ${tempo}가 20~300을 벗어납니다.")
+        cues?.firstOrNull { it.bar !in 1..n }?.let { fail("시작 지점(cues)의 ${it.bar}마디가 없습니다. 곡은 1~${n}마디입니다.") }
+        return this
+    }
+
     /** 기본 연주 순서를 마디 번호 목록으로 펼친다. */
     val playOrder: List<Int> get() = order.flatMap { (it[0]..it[1]).toList() }
 
@@ -123,7 +159,7 @@ data class Song(
          */
         fun parse(text: String): Song {
             val obj = json.parseToJsonElement(text).jsonObject
-            val measures = obj["measures"] as? JsonArray ?: return json.decodeFromJsonElement(serializer(), obj)
+            val measures = obj["measures"] as? JsonArray ?: return json.decodeFromJsonElement(serializer(), obj).validated()
             val ms = measures.map { it.jsonObject }
             ms.forEachIndexed { i, m ->
                 val n = (m["n"] as? JsonPrimitive)?.intOrNull
@@ -138,26 +174,24 @@ data class Song(
             if (melody.any { it.isNotEmpty() }) out["melody"] = JsonArray(melody.map(::JsonPrimitive)) // 전부 비면 멜로디 없는 곡
             val boxes = ms.mapNotNull { it["box"] as? JsonArray }
             if (boxes.size == ms.size) out["barBoxes"] = JsonArray(boxes)                              // 하나라도 없으면 마디 칸 목록 화면
-            return json.decodeFromJsonElement(serializer(), JsonObject(out))
+            return json.decodeFromJsonElement(serializer(), JsonObject(out)).validated()
         }
 
         /**
-         * 사용자가 바꾼 템포·조옮김·멜로디 켜기만 바꾼 글을 돌려준다(사람이 쓴 파일 모양 유지).
-         * 맥 Song.saveSettings와 같은 치환. 파일 읽기·쓰기는 앱(저장소 접근 방식)이 맡는다.
+         * 사용자가 바꾼 값 하나(tempo·transpose·introOn)만 바꾼 글을 돌려준다. 다른 값은 파일에 적힌 그대로 둠(다른 곳에서 고쳤을 수 있음).
+         * 맥 Song.save와 같은 치환. 파일 읽기·쓰기는 앱(저장소 접근 방식)이 맡는다.
          */
-        fun withSettings(text: String, tempo: Double, transpose: Int, melodyOn: Boolean, introOn: Boolean = false): String {
-            var out = text
-            for ((key, value) in listOf(
-                "tempo" to roundHalfAway(tempo).toString(), "transpose" to transpose.toString(),
-                "melodyOn" to melodyOn.toString(), "introOn" to introOn.toString(),
-            )) {
-                out = Regex("\"$key\"\\s*:\\s*(-?[0-9.]+|true|false)").replace(out, Regex.escapeReplacement("\"$key\": $value"))
+        fun withValue(text: String, key: String, value: String): String {
+            val found = Regex("\"$key\"\\s*:\\s*(-?[0-9.]+|true|false)").find(text)
+            val brace = text.indexOf('{')
+            val out = when {
+                found != null -> text.replaceRange(found.range, "\"$key\": $value")
+                brace >= 0 -> text.substring(0, brace + 1) + "\n  \"$key\": $value," + text.substring(brace + 1) // 없던 항목은 맨 앞에
+                else -> text
             }
+            parse(out) // 잘못된 파일을 쓰지 않게 먼저 읽어 봄
             return out
         }
-
-        /** Swift rounded()와 같은 반올림(0.5는 0에서 먼 쪽) */
-        private fun roundHalfAway(x: Double): Long = (if (x < 0) -1 else 1) * floor(abs(x) + 0.5).toLong()
     }
 }
 

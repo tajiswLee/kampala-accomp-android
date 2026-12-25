@@ -25,6 +25,11 @@
     {"name": "cue_while_playing", "dynamics": 1, "transpose": 1, "melodyOn": true, "melodyOnly": false, "intro": false, "actions": [
       {"at": 4, "op": "cue", "index": 0},
       {"at": 14, "op": "ending"}
+    ]},
+    {"name": "key_up", "dynamics": 2, "transpose": 0, "melodyOn": true, "melodyOnly": false, "intro": false, "actions": [
+      {"at": 2, "op": "keyUp", "value": 1},
+      {"at": 9, "op": "keyUp", "value": 2},
+      {"at": 11, "op": "request", "section": 0, "phrase": false}
     ]}
   ]
 }

@@ -22,6 +22,8 @@ import java.io.File
  */
 class Player(private val builtIn: File, library: SoundLibrary, initialSounds: Map<NoteEvent.Part, SoundChoice> = Sounds.defaults) {
     var isPlaying by mutableStateOf(false); private set
+    /** 일시 정지 중(isPlaying은 그대로 true). resume()하면 멈춘 박에서 이어 감 */
+    var isPaused by mutableStateOf(false); private set
     /** 지금 소리 나는 마디 번호(1부터), 정지 중이면 null */
     var currentBar by mutableStateOf<Int?>(null); private set
     var isCountingIn by mutableStateOf(false); private set
@@ -29,10 +31,14 @@ class Player(private val builtIn: File, library: SoundLibrary, initialSounds: Ma
     /** 길게 눌러 고른 시작 지점의 마디(녹색 표시). 그 마디가 연주되기 시작하면 null */
     var cueBar by mutableStateOf<Int?>(null); private set
     /** 예약된 이동(화면 표시용): 목적지 마디, 프레이즈 끝에서인지, 이동 뒤 이어질 구간 */
-    data class PendingJump(val bar: Int, val atPhraseEnd: Boolean, val after: String)
+    data class PendingJump(val bar: Int, val atPhraseEnd: Boolean, val after: String, val cue: Boolean = false)
     var pending by mutableStateOf<PendingJump?>(null); private set
     /** 엔딩 요청됨("이 마디를 마치고 엔딩") */
     var endingRequested by mutableStateOf(false); private set
+    /** 연주 중에 올린 조(반음). 이번 연주에만 쓰고 곡 파일에는 저장하지 않음 */
+    var liveShift by mutableStateOf(0); private set
+    /** 올리기로 예약한 반음 수. 다음 구간에 들어가거나 이동할 때 적용 */
+    var pendingShift by mutableStateOf(0); private set
     /** 측정: 지난 0.5초 악기별·전체 최대값 */
     var peaks by mutableStateOf(FloatArray(6)); private set
 
@@ -60,6 +66,9 @@ class Player(private val builtIn: File, library: SoundLibrary, initialSounds: Ma
     private val main = Handler(Looper.getMainLooper())
     private var scheduler: Scheduler? = null   // worker 스레드에서만 만짐
     private var lastPeakFrame = 0.0
+    private var paused = false                 // worker 스레드에서만 만짐
+    private val ticker = Runnable { tick() }
+    private var run = 0                        // 연주 번호(메인 스레드). 앞 연주가 늦게 보낸 화면 값을 버리려고
 
     init {
         worker.post {
@@ -118,7 +127,9 @@ class Player(private val builtIn: File, library: SoundLibrary, initialSounds: Ma
 
     /** 마디를 누름: 재생 중이면 이동 예약(같은 곳을 다시 누르면 취소), 정지 중이면 그 마디부터 재생 */
     fun tap(bar: Int) {
-        if (isPlaying) onWorker { it.conductor.request(bar, switchAtPhraseEnd) } else start(bar)
+        if (isPaused) stop() // 일시 정지 중에 누르면 거기부터 새로 시작
+        val phrase = switchAtPhraseEnd
+        if (isPlaying) onWorker { it.conductor.request(bar, phrase) } else start(bar)
     }
 
     /** 마디를 0.7초 이상 길게 누름: 곡 파일 cues에 있는 마디만 반응 */
@@ -126,6 +137,7 @@ class Player(private val builtIn: File, library: SoundLibrary, initialSounds: Ma
         val song = song ?: return false
         val cue = song.cue(bar) ?: return false
         val from = song.startBeat(cue)
+        if (isPaused) stop()
         cueBar = bar
         if (isPlaying) onWorker { it.conductor.request(bar, false, from) } else start(bar, from)
         return true
@@ -137,22 +149,72 @@ class Player(private val builtIn: File, library: SoundLibrary, initialSounds: Ma
     /** 엔딩: 현재 마디를 마치고 으뜸화음으로 끝냄 */
     fun endSong() = onWorker { it.conductor.requestEnding() }
 
-    private fun onWorker(f: (Scheduler) -> Unit) = worker.post { scheduler?.let(f); publishPending() }
+    /** 연주 순서에서 다음에 나올 다른 구간으로(페달) */
+    fun nextSection() {
+        val phrase = switchAtPhraseEnd
+        onWorker { s -> s.conductor.nextSectionBar?.let { s.conductor.request(it, phrase) } }
+    }
+    /** 다음 구간부터 반음 수만큼 조를 올림(연주 중에만). 같은 값을 다시 부르면 취소 */
+    fun raiseKey(semitones: Int) { if (isPlaying && !isEnding) onWorker { it.raiseKey(semitones) } }
+
+    private fun onWorker(f: (Scheduler) -> Unit) {
+        val id = run
+        worker.post {
+            val s = scheduler ?: return@post
+            f(s); s.requestChanged()
+            val v = view(s)
+            main.post {
+                if (run != id) return@post
+                show(v)
+                cueBar = v.pending?.takeIf { it.cue }?.bar // 다른 곳으로 바꾸거나 취소하면 녹색 해제
+            }
+        }
+    }
+
+    /** 일시 정지. 이미 보낸 음(150ms 앞까지)은 그대로 울리고 그 자리에서 멈춤 */
+    fun pause() {
+        if (!isPlaying || isPaused) return
+        isPaused = true
+        val id = run
+        worker.post {
+            val s = scheduler ?: return@post
+            paused = true
+            worker.removeCallbacks(ticker)
+            for (e in s.pause()) engine.push(e.frame, e.channel, e.status, e.data1, e.data2)
+            val label = s.labelAt(s.sentUntil)
+            main.post { if (run == id && label != null) showLabel(label) }
+        }
+    }
+
+    /** 멈춘 박에서 이어 감. 울리던 화음·멜로디는 다시 울림 */
+    fun resume() {
+        if (!isPlaying || !isPaused) return
+        isPaused = false
+        val id = run
+        worker.post {
+            val s = scheduler ?: return@post
+            paused = false
+            s.resume(engine.frame + START_DELAY * rate)
+            tick(id)
+        }
+    }
 
     private fun start(bar: Int?, fromBeat: Int? = null) {
         val song = song ?: return
         if (isPlaying) return
         isPlaying = true
         isEnding = false
+        val id = ++run
         // 화면 값은 메인 스레드에서 읽어 넘김
         val settings = Settings(loop, countIn, introOn, tempo, dynamics, transpose, melodyOn, melodyOnly, offParts())
         worker.post {
             val now = engine.frame
-            scheduler = Scheduler(song, rate, startFrame = now + 0.1 * rate, fromBar = bar, fromBeat = fromBeat,
+            scheduler = Scheduler(song, rate, startFrame = now + START_DELAY * rate, fromBar = bar, fromBeat = fromBeat,
                 intro = settings.introOn, loop = settings.loop, countIn = settings.countIn, tempo = settings.tempo,
                 dynamics = settings.dynamics, transpose = settings.transpose, melodyOn = settings.melodyOn,
                 melodyOnly = settings.melodyOnly, off = settings.off)
-            tick()
+            paused = false
+            tick(id)
         }
     }
 
@@ -165,6 +227,7 @@ class Player(private val builtIn: File, library: SoundLibrary, initialSounds: Ma
     fun applyLive() {
         val d = dynamics; val l = loop; val m = melodyOn; val mo = melodyOnly; val v = melodyVolume; val t = tempo
         worker.post {
+            if (!m && !mo) scheduler?.muteMelody() // 이 마디에 남은 음도 버림
             scheduler?.let { it.dynamics = d; it.conductor.loop = l; it.melodyOn = m; it.melodyOnly = mo; it.tempo = t }
             engine.setVolume(Scheduler.Channel.MELODY, v)
             if (!m && !mo) engine.push(0.0, Scheduler.Channel.MELODY, 0xB0, 123, 0) // 멜로디 끄면 울리던 음을 바로 끔
@@ -174,45 +237,56 @@ class Player(private val builtIn: File, library: SoundLibrary, initialSounds: Ma
     fun stop() {
         worker.post {
             scheduler = null
+            worker.removeCallbacks(ticker)
             engine.silence()
         }
-        isPlaying = false; isCountingIn = false; isEnding = false
+        run++
+        liveShift = 0; pendingShift = 0
+        isPlaying = false; isPaused = false; isCountingIn = false; isEnding = false
         currentBar = null; cueBar = null; pending = null; endingRequested = false
     }
 
-    private fun publishPending() {
-        val (p, e) = pendingOf(scheduler)
-        main.post { pending = p; endingRequested = e }
+    /** 화면에 보일 진행 상태(worker에서 만들어 메인으로 보냄) */
+    private data class View(val pending: PendingJump?, val ending: Boolean, val live: Int, val shift: Int)
+
+    private fun view(s: Scheduler): View {
+        val c = s.conductor
+        return View(c.pending?.let { PendingJump(c.order[it.index], it.atPhraseEnd, c.after(it), it.fromBeat != null) }, c.endingRequested, s.liveShift, s.pendingShift)
     }
 
-    private fun pendingOf(s: Scheduler?): Pair<PendingJump?, Boolean> {
-        val c = s?.conductor ?: return null to false
-        val j = c.pending ?: return null to c.endingRequested
-        return PendingJump(c.order[j.index], j.atPhraseEnd, c.after(j)) to c.endingRequested
+    private fun show(v: View) { pending = v.pending; endingRequested = v.ending; liveShift = v.live; pendingShift = v.shift }
+
+    private fun showLabel(label: Int) {
+        isCountingIn = label == -1
+        if (label > 0 && label == cueBar) cueBar = null
+        isEnding = label == 0
+        currentBar = if (label > 0) label else null
     }
+
+    private var tickId = 0 // worker: 지금 연주 번호
+    private fun tick(id: Int) { tickId = id; worker.removeCallbacks(ticker); tick() }
 
     // worker 스레드: 10ms마다
     private fun tick() {
         val s = scheduler ?: return
+        if (paused) return
+        val id = tickId
         val now = engine.frame
+        s.catchUp(now) // 기기가 바빠 늦었으면 밀린 음을 한꺼번에 내지 않고 멈춘 만큼 뒤로 밂
         for (e in s.due(now + LOOKAHEAD * rate)) engine.push(e.frame, e.channel, e.status, e.data1, e.data2)
         val label = s.labelAt(now)
         val end = s.endFrame
-        val (p, ending) = pendingOf(s)
+        val v = view(s)
         val pk = if (now - lastPeakFrame >= rate / 2) { lastPeakFrame = now; engine.takePeaks() } else null
         if (pk != null && app.kampala.accomp.BuildConfig.DEBUG) android.util.Log.i("AccompLevel", "bar=$label piano=%.3f bass=%.3f pad=%.3f melody=%.3f drums=%.3f total=%.3f".format(pk[0], pk[1], pk[2], pk[3], pk[4], pk[5]))
         main.post {
-            if (label != null) {
-                isCountingIn = label == -1
-                if (label > 0 && label == cueBar) cueBar = null
-                isEnding = label == 0
-                currentBar = if (label > 0) label else null
-            }
-            pending = p; endingRequested = ending
+            if (run != id) return@post
+            if (label != null) showLabel(label)
+            show(v)
             if (pk != null) peaks = pk
         }
-        if (end != null && now >= end) { main.post { stop() }; return }
-        worker.postDelayed({ if (scheduler === s) tick() }, 10)
+        if (end != null && now >= end) { main.post { if (run == id) stop() }; return }
+        worker.postDelayed(ticker, 10)
     }
 
     fun close() {
@@ -220,5 +294,5 @@ class Player(private val builtIn: File, library: SoundLibrary, initialSounds: Ma
         worker.post { engine.close(); thread.quitSafely() }
     }
 
-    companion object { private const val LOOKAHEAD = 0.15 } // 초
+    companion object { private const val LOOKAHEAD = 0.15; private const val START_DELAY = 0.1 } // 초
 }

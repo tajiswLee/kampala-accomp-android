@@ -7,6 +7,9 @@ package app.kampala.accomp.core
  */
 class Conductor(val song: Song, intro: Boolean = false) {
     sealed interface Step {
+        /** 마디 번호(엔딩이면 null) */
+        val bar: Int? get() = when (this) { is Bar -> number; is Partial -> number; Ending -> null }
+
         data class Bar(val number: Int) : Step                  // 마디 번호
         data class Partial(val number: Int, val from: Int) : Step // 시작 지점: 마디를 그 박(0부터)부터만. 1박(0)이어도 이것(앞 쉼표를 건너뜀)
         data object Ending : Step                                 // 으뜸화음으로 마무리
@@ -90,6 +93,15 @@ class Conductor(val song: Song, intro: Boolean = false) {
         while (i + 1 < order.size && order[i + 1] == order[i] + 1 && song.sectionName(order[i + 1]) == section) i += 1
         return if (i + 1 < order.size) song.sectionName(order[i + 1]) else "끝"
     }
+
+    /** 연주 순서에서 지금 마디 뒤에 처음 나오는 다른 구간의 마디(없으면 null). 페달 "다음 구간으로" */
+    val nextSectionBar: Int?
+        get() {
+            if (index < 0) return order.firstOrNull()
+            if (index >= order.size) return null
+            val now = song.sectionName(order[index])
+            return order.drop(index + 1).firstOrNull { song.sectionName(it) != now }
+        }
 
     // 구간·프레이즈
 

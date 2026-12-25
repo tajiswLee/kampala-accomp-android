@@ -69,13 +69,14 @@ class CoreTest {
         assertTrue((1..36).all { song.bar(it).segments.isNotEmpty() && song.bar(it).segments[0].startBeat == 0 })
     }
 
-    @Test fun saveSettingsKeepsLayout() {
-        val text = "{\n  \"tempo\": 63,\n  \"transpose\": 0,\n  \"melodyOn\": false,\n  \"bars\": [\"A . . .\"]\n}"
-        assertEquals(
-            "{\n  \"tempo\": 70,\n  \"transpose\": -2,\n  \"melodyOn\": true,\n  \"bars\": [\"A . . .\"]\n}",
-            Song.withSettings(text, tempo = 70.4, transpose = -2, melodyOn = true),
-        )
+    @Test fun savingKeepsFileShape() {
+        val text = "{\r\n  \"tempo\": 77,\r\n  \"transpose\" : 0, \"key\": \"A\", \"title\": \"tempo\", \"format\": 1,\r\n  \"sections\": [], \"order\": [[1, 1]], \"bars\": [\"A .\"]\r\n}"
+        assertEquals(text.replace("77", "70"), Song.withValue(text, "tempo", "70"))
+        assertEquals(text.replace("\"transpose\" : 0", "\"transpose\": -2"), Song.withValue(text, "transpose", "-2"))
+        assertEquals(true, Song.parse(Song.withValue(text, "introOn", "true")).introOn) // 없던 항목은 새로 넣음
+        assertTrue(runCatching { Song.withValue(text, "tempo", "7000") }.isFailure)     // 읽을 수 없게 될 값은 쓰지 않음
     }
+
 
     @Test fun melodyParsing() {
         assertEquals(MelodyNote.Parsed(61, 0.75, true), MelodyNote.parse("C#4:8.~"))
@@ -268,9 +269,9 @@ class CoreTest {
     }
 
     @Test fun allSongsLoad() {
-        // 시험 곡 10개(목록 셋 형식 7 + 마디 묶음 measures 형식 3)가 모두 읽히고, 모든 마디의 박 수가 1 이상
+        // 시험 곡 12개(목록 셋 형식 7 + 마디 묶음 measures 형식 5)가 모두 읽히고, 모든 마디의 박 수가 1 이상
         val names = TestSongs.names()
-        assertEquals(10, names.size)
+        assertEquals(12, names.size)
         for (name in names) {
             val song = TestSongs.load(name)
             assertNotNull(song.title)

@@ -12,23 +12,32 @@ struct Sequencer {
     var transpose: Int
     var melodyOn: Bool
     var melodyOnly: Bool
+    /// 연주 중 조 올리기(맥 Player.raiseKey): 새 구간이나 이동해 온 마디부터
+    var liveShift = 0, pendingShift = 0
 
     /// 한 걸음: (마디 번호 또는 0=엔딩, 박 수, 음 목록). 곡이 끝났으면 nil
     mutating func step() -> (label: Int, beats: Double, events: [NoteEvent])? {
         guard let step = conductor.next() else { return nil }
+        if pendingShift != 0, let n = step.bar, let last = lastBar, n != last + 1 || song.sections.contains(where: { $0.start == n }) {
+            liveShift += pendingShift
+            pendingShift = 0
+        }
+        let transpose = self.transpose + liveShift
         switch step {
         case .bar(let number):
             let bar = song.bar(number)
             let accompaniment = arranger.notes(for: bar, transpose: transpose, dynamics: dynamics) + drumNotes(number, bar)
             let melody = arranger.melody(song.melodyNotes(number), transpose: transpose)
-            let events = (melodyOnly ? [] : accompaniment) + melody.filter { melodyOn || melodyOnly || !$0.attack }
-            return (number, Double(bar.beats), events)
+            let holds = song.holds(inBar: number)
+            let events = holds.reduce((melodyOnly ? [] : accompaniment) + melody.filter { melodyOn || melodyOnly || !$0.attack }) { $1.apply(to: $0) }
+            return (number, Double(bar.beats) + holds.reduce(0) { $0 + $1.extra }, events)
         case .partial(let number, let from):
             let bar = song.bar(number)
             let accompaniment = arranger.notes(for: bar, transpose: transpose, dynamics: dynamics) + drumNotes(number, bar)
             let melody = arranger.melody(song.melodyNotes(number), transpose: transpose)
-            let all = (melodyOnly ? [] : accompaniment) + melody.filter { _ in melodyOn || melodyOnly }
             let f = Double(from) + song.leadingRest(bar: number, from: Double(from)) // 맥 Player: 시작 지점의 앞 쉼표 건너뜀
+            let holds = song.holds(inBar: number).filter { $0.end > f }
+            let all = holds.reduce((melodyOnly ? [] : accompaniment) + melody.filter { _ in melodyOn || melodyOnly }) { $1.apply(to: $0) }
             let events = all.compactMap { n -> NoteEvent? in
                 guard n.start + n.length > f + 1e-6 else { return nil }
                 var m = n
@@ -36,7 +45,7 @@ struct Sequencer {
                 m.start -= f
                 return m
             }
-            return (number, Double(bar.beats) - f, events)
+            return (number, Double(bar.beats) - f + holds.reduce(0) { $0 + $1.extra }, events)
         case .ending:
             let events = arranger.ending(key: song.key, transpose: transpose) + (dynamics == .soft ? [] : Arranger.drumEnding())
             return (0, 4.0, events)
@@ -46,7 +55,8 @@ struct Sequencer {
     private mutating func drumNotes(_ number: Int, _ bar: Bar) -> [NoteEvent] {
         defer { lastBar = number }
         let crash = lastBar.map { song.sectionName(ofBar: $0) != song.sectionName(ofBar: number) || $0 + 1 != number } ?? false
-        let fill = conductor.isSectionEnd(number) || conductor.willJumpAfterCurrent
+        let held = song.holds(inBar: number).contains { $0.end > Double(bar.beats) - 1 } // 마지막 박이 페르마타면 필인 없음
+        let fill = !held && (conductor.isSectionEnd(number) || conductor.willJumpAfterCurrent)
         return Arranger.drums(beats: bar.beats, dynamics: dynamics, fill: fill, crash: crash)
     }
 }
@@ -85,6 +95,7 @@ for sc in spec["scenarios"] as! [[String: Any]] {
             case "loop": seq.conductor.loop = a["on"] as! Bool
             case "dynamics": seq.dynamics = Dynamics(rawValue: a["value"] as! Int)!
             case "cancel": seq.conductor.cancel()
+            case "keyUp": seq.pendingShift = a["value"] as! Int
             case "ending": seq.conductor.requestEnding()
             case "cue": let cue = song.cues![a["index"] as! Int]; seq.conductor.request(bar: cue.bar, atPhraseEnd: false, fromBeat: song.startBeat(of: cue))
             default: fatalError("모르는 op")

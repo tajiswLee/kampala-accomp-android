@@ -33,22 +33,40 @@ data class Chord(
             return ((pc + 12) % 12) to rest
         }
 
+        /** 코드 종류 → 근음 기준 간격. 괄호는 무시: "7(b9)" = "7b9". 큰 M은 maj: "M7" = "maj7" */
         internal fun intervals(q: String): List<Int> {
-            val isMaj = q.startsWith("maj")
+            var s = q.filter { it !in "() ," }.replace("maj", "M").replace("min", "m")
+            if (s == "5") return listOf(0, 7)
+            val dim = "dim" in s
+            s = s.replace("dim", "o").replace("aug", "+")
             var third = 4
             var fifth = 7
-            if (q.startsWith("m") && !isMaj) third = 3
-            if ("dim" in q) { third = 3; fifth = 6 }
-            if ("aug" in q || "+" in q) fifth = 8
-            if ("b5" in q) fifth = 6
-            if ("sus4" in q) third = 5 else if ("sus2" in q) third = 2
+            if (s.startsWith("m") || s.startsWith("-") || dim) third = 3
+            if (dim || "b5" in s) fifth = 6
+            if ("+" in s || "#5" in s) fifth = 8
+            if ("sus2" in s) third = 2 else if ("sus" in s) third = 5
             val tones = mutableListOf(0, third, fifth)
-            if ("maj7" in q || "maj9" in q) tones += 11
-            else if ("dim7" in q) tones += 9
-            else if ("7" in q || ("9" in q && "add" !in q)) tones += 10
-            else if ("6" in q) tones += 9
-            if ("9" in q) tones += 14
+            // 7음. 9·11·13은 add가 없으면 7음을 품음
+            val has6 = "6" in s
+            val high = "9" in s || "11" in s || "13" in s
+            if ("M7" in s || "M9" in s || "M11" in s || "M13" in s) tones += 11
+            else if ("o7" in s) tones += 9
+            else if ("7" in s || (high && "add" !in s && !has6)) tones += 10
+            else if (has6) tones += 9
+            // 덧붙는 음
+            if ("b9" in s) tones += 13 else if ("#9" in s) tones += 15 else if ("9" in s) tones += 14
+            else if ("2" in s && "sus2" !in s) tones += 14 // C2 = Cadd2
+            if ("#11" in s) tones += 18 else if ("11" in s || s == "4" || "add4" in s) tones += 17
+            if ("b13" in s) tones += 20 else if ("13" in s) tones += 21
             return tones
         }
+    }
+
+    /** 오른손이 잡을 음(넷까지). 음이 많으면 5음, 그다음 근음(왼손·베이스가 침)을 뺌. 바뀐 5음(b5·#5)은 남김 */
+    val handIntervals: List<Int> get() {
+        val t = intervals.toMutableList()
+        if (t.size > 4) t.remove(7)
+        if (t.size > 4) t.removeAt(0)
+        return t
     }
 }

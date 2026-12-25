@@ -61,6 +61,7 @@ class GoldenTest {
                 "loop" -> c.loop = a.bool("on")
                 "dynamics" -> seq.dynamics = Dynamics.entries[a.int("value")]
                 "cancel" -> c.cancel()
+                "keyUp" -> seq.pendingShift = a.int("value")
                 "ending" -> c.requestEnding()
                 "cue" -> { val cue = song.cues!![a.int("index")]; c.request(cue.bar, false, song.startBeat(cue)) }
                 else -> fail("모르는 op ${a.str("op")}")

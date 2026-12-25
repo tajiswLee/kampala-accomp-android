@@ -22,17 +22,35 @@ class Sequencer(
 
     private val arranger = Arranger()
     private var lastBar: Int? = null
+    /** 연주 중에 올린 조(반음). 이번 연주에만 쓰고 곡 파일에는 저장하지 않음 */
+    var liveShift = 0
+        private set
+    /** 올리기로 예약한 반음 수. 다음 구간에 들어가거나 이동할 때 적용 */
+    var pendingShift = 0
+    /** 지금 마디의 드럼(필인을 나중에 고칠 때 씀). 필인을 고칠 수 없는 마디면 null */
+    data class DrumBar(val beats: Int, val dynamics: Dynamics, val natural: Boolean, val fill: Boolean)
+    var lastDrums: DrumBar? = null
 
     /** 곡이 끝났으면 null */
     fun step(): Step? {
-        return when (val s = conductor.next() ?: return null) {
+        val s = conductor.next() ?: return null
+        // 예약한 조 올리기: 새 구간에 들어가거나 이동해 온 마디부터
+        val n = s.bar
+        val last = lastBar
+        if (pendingShift != 0 && n != null && last != null && (n != last + 1 || song.sections.any { it.start == n })) {
+            liveShift += pendingShift
+            pendingShift = 0
+        }
+        val transpose = this.transpose + liveShift
+        return when (s) {
             is Conductor.Step.Bar -> {
                 val bar = song.bar(s.number)
                 val accompaniment = arranger.notes(bar, transpose, dynamics) + drumNotes(s.number, bar)
                 val melody = arranger.melody(song.melodyNotes(s.number), transpose) // 꺼져 있어도 붙임줄 상태는 따라감
-                val events = (if (melodyOnly) emptyList() else accompaniment) +
-                    melody.filter { melodyOn || melodyOnly || !it.attack } // 떼기만 하는 음은 항상 보냄
-                Step(s.number, bar.beats.toDouble(), events, ending = false, trailingRest = song.trailingRest(s.number))
+                val holds = song.holds(s.number)
+                val events = holds.fold((if (melodyOnly) emptyList() else accompaniment) +
+                    melody.filter { melodyOn || melodyOnly || !it.attack }) { e, h -> h.apply(e) } // 떼기만 하는 음은 항상 보냄
+                Step(s.number, bar.beats + holds.sumOf { it.extra }, events, ending = false, trailingRest = song.trailingRest(s.number))
             }
             is Conductor.Step.Partial -> {
                 // 마디 전체를 만든 뒤 from 박 이전은 버리고, 걸쳐 울리던 음은 from부터 다시 울림.
@@ -40,17 +58,19 @@ class Sequencer(
                 val bar = song.bar(s.number)
                 val accompaniment = arranger.notes(bar, transpose, dynamics) + drumNotes(s.number, bar)
                 val melody = arranger.melody(song.melodyNotes(s.number), transpose)
-                val all = (if (melodyOnly) emptyList() else accompaniment) + melody.filter { melodyOn || melodyOnly }
                 val f = s.from + song.leadingRest(s.number, s.from.toDouble())
+                val holds = song.holds(s.number).filter { it.end > f } // 이미 지난 페르마타는 뺌
+                val all = holds.fold((if (melodyOnly) emptyList() else accompaniment) + melody.filter { melodyOn || melodyOnly }) { e, h -> h.apply(e) }
                 val events = all.mapNotNull { n ->
                     if (n.start + n.length <= f + 1e-6) return@mapNotNull null
                     var m = n
                     if (m.start < f) m = m.copy(length = m.length - (f - m.start), start = f, attack = true)
                     m.copy(start = m.start - f)
                 }
-                Step(s.number, bar.beats - f, events, ending = false, cue = true, trailingRest = song.trailingRest(s.number))
+                Step(s.number, bar.beats - f + holds.sumOf { it.extra }, events, ending = false, cue = true, trailingRest = song.trailingRest(s.number))
             }
             Conductor.Step.Ending -> {
+                lastDrums = null
                 val events = arranger.ending(song.key, transpose) +
                     (if (dynamics == Dynamics.SOFT) emptyList() else Arranger.drumEnding()) // 마지막 화음에 크래시
                 Step(0, 4.0, events, ending = true)
@@ -63,7 +83,10 @@ class Sequencer(
         val last = lastBar
         lastBar = number
         val crash = last != null && (song.sectionName(last) != song.sectionName(number) || last + 1 != number)
-        val fill = conductor.isSectionEnd(number) || conductor.willJumpAfterCurrent
+        val held = song.holds(number).any { it.end > bar.beats - 1 } // 마지막 박이 페르마타면 필인 없이 멈춤
+        val natural = conductor.isSectionEnd(number)
+        val fill = !held && (natural || conductor.willJumpAfterCurrent)
+        lastDrums = if (held || melodyOnly || dynamics == Dynamics.SOFT || bar.beats < 2) null else DrumBar(bar.beats, dynamics, natural, fill)
         return Arranger.drums(bar.beats, dynamics, fill, crash)
     }
 }

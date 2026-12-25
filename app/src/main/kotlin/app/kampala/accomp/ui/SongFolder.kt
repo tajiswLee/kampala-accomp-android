@@ -14,6 +14,8 @@ interface SongSource {
     val name: String
     fun readText(): String
     fun image(fileName: String): Bitmap?
+    /** 악보 그림을 열 수 있는지(점검용, 그림 전체를 읽지는 않음) */
+    fun hasImage(fileName: String): Boolean
     fun write(text: String)
 }
 
@@ -23,6 +25,8 @@ class FileSong(private val file: File) : SongSource {
     override fun readText() = file.readText()
     override fun image(fileName: String): Bitmap? =
         file.parentFile?.listFiles()?.firstOrNull { sameName(it.name, fileName) }?.let { f -> decodeScore { f.inputStream() } }
+    override fun hasImage(fileName: String) =
+        file.parentFile?.listFiles()?.firstOrNull { sameName(it.name, fileName) }?.let { f -> readable { f.inputStream() } } ?: false
     override fun write(text: String) = file.writeText(text)
 }
 
@@ -52,11 +56,14 @@ class SongFolder(private val context: Context, val tree: Uri) {
     /** 곡 파일(.json) 목록 */
     fun songs() = files().filter { it.name.endsWith(".json", ignoreCase = true) }
 
-    fun song(entry: Entry): SongSource = object : SongSource {
+    /** @param all 폴더의 파일들을 이미 읽었으면 넘김(점검처럼 여러 곡을 볼 때 폴더를 곡마다 다시 읽지 않게) */
+    fun song(entry: Entry, all: List<Entry>? = null): SongSource = object : SongSource {
         override val name = entry.name
         override fun readText() = resolver.openInputStream(entry.uri)!!.bufferedReader().use { it.readText() }
         override fun image(fileName: String): Bitmap? =
-            files().firstOrNull { sameName(it.name, fileName) }?.let { e -> decodeScore { resolver.openInputStream(e.uri)!! } }
+            (all ?: files()).firstOrNull { sameName(it.name, fileName) }?.let { e -> decodeScore { resolver.openInputStream(e.uri)!! } }
+        override fun hasImage(fileName: String) =
+            (all ?: files()).firstOrNull { sameName(it.name, fileName) }?.let { e -> readable { resolver.openInputStream(e.uri)!! } } ?: false
         override fun write(text: String) { resolver.openOutputStream(entry.uri, "wt")!!.bufferedWriter().use { it.write(text) } }
     }
 }
@@ -67,6 +74,12 @@ class SongFolder(private val context: Context, val tree: Uri) {
  */
 internal fun sameName(a: String, b: String) =
     Normalizer.normalize(a, Normalizer.Form.NFC) == Normalizer.normalize(b, Normalizer.Form.NFC)
+
+private fun readable(open: () -> InputStream): Boolean {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    open().use { BitmapFactory.decodeStream(it, null, bounds) }
+    return bounds.outWidth > 0
+}
 
 /** 악보 그림 최대 크기(긴 변). 화면 너비보다 넉넉히 크고, 두 손가락 4배 확대에도 충분 */
 private const val MAX_SIDE = 4096

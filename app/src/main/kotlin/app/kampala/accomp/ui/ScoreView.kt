@@ -1,6 +1,5 @@
 package app.kampala.accomp.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -40,12 +39,18 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.kampala.accomp.audio.Player
+import app.kampala.accomp.core.ScoreFit
+import app.kampala.accomp.core.ScoreLayout
 import app.kampala.accomp.core.Song
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import app.kampala.accomp.core.words
 
 private val Blue = Color(0xFF1E6FD9)
@@ -57,11 +62,13 @@ private const val HOLD_MS = 700L // 맥과 같은 0.7초
  * 맥의 휠 대신: 한 손가락 스크롤, 두 손가락 벌리기·오므리기로 1~4배 확대(확대하면 좌우로도 넘김).
  */
 @Composable
-fun ScoreView(image: ImageBitmap, boxes: List<List<Double>>, player: Player, opacity: Float, cues: Map<Int, String>, style: BoxStyle, modifier: Modifier = Modifier) {
-    var zoom by remember { mutableFloatStateOf(1f) }
+fun ScoreView(image: ImageBitmap, boxes: List<List<Double>>, player: Player, opacity: Float, cues: Map<Int, String>, style: BoxStyle,
+              modifier: Modifier = Modifier, fermatas: Set<Int> = emptySet(), fit: ScoreFit = ScoreFit.WIDTH, split: Double? = null) {
+    var zoom by remember(image, fit) { mutableFloatStateOf(1f) }
     BoxWithConstraints(modifier) {
+        val layout = ScoreLayout(fit, image.height.toDouble() / maxOf(1, image.width), (maxWidth * zoom).value.toDouble(), (maxHeight * zoom).value.toDouble(), split)
         val w = maxWidth * zoom
-        val h = w * image.height.toFloat() / maxOf(1, image.width)
+        val h = layout.contentHeight.toFloat().dp
         Box(
             Modifier.fillMaxSize()
                 .pointerInput(Unit) { // 두 손가락일 때만 확대(한 손가락은 스크롤·마디 누르기로 넘김)
@@ -79,10 +86,18 @@ fun ScoreView(image: ImageBitmap, boxes: List<List<Double>>, player: Player, opa
                 .horizontalScroll(rememberScrollState()),
         ) {
             Box(Modifier.size(w, h)) {
-                Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, alpha = opacity)
+                Canvas(Modifier.fillMaxSize()) { // 그림의 위아래 조각을 왼쪽부터(두 단이면 둘)
+                    for (c in layout.columns) {
+                        val y0 = (c.top * image.height).roundToInt(); val y1 = (c.bottom * image.height).roundToInt()
+                        drawImage(image, IntOffset(0, y0), IntSize(image.width, y1 - y0),
+                            IntOffset(c.x.toFloat().dp.roundToPx(), 0),
+                            IntSize(layout.width.toFloat().dp.roundToPx(), ((c.bottom - c.top) * layout.height).toFloat().dp.roundToPx()), alpha = opacity)
+                    }
+                }
                 boxes.forEachIndexed { i, b ->
-                    BarCell(i + 1, player, cues[i + 1], style,
-                        Modifier.offset(w * b[0].toFloat(), h * b[1].toFloat()).size(w * (b[2] - b[0]).toFloat(), h * (b[3] - b[1]).toFloat()))
+                    val r = layout.box(b)
+                    BarCell(i + 1, player, cues[i + 1], i + 1 in fermatas, style,
+                        Modifier.offset(r.x.toFloat().dp, r.y.toFloat().dp).size(r.width.toFloat().dp, r.height.toFloat().dp))
                 }
             }
         }
@@ -107,7 +122,7 @@ private val CurrentText = Color(0xFF175EA6)
  * 시작 지점(cues) 마디는 초록 ▶ 표시, 0.7초 이상 누르면 녹색으로 칠해지고 그 지점부터 시작. 모양은 style(맥과 같음)
  */
 @Composable
-private fun BarCell(bar: Int, player: Player, cueName: String?, style: BoxStyle, modifier: Modifier) {
+private fun BarCell(bar: Int, player: Player, cueName: String?, fermata: Boolean, style: BoxStyle, modifier: Modifier) {
     val current = player.currentBar == bar
     val target = player.pending?.bar == bar
     val cue = player.cueBar == bar
@@ -144,6 +159,8 @@ private fun BarCell(bar: Int, player: Player, cueName: String?, style: BoxStyle,
             }
         }
         Box(deco)
+        // 페르마타 표시는 오른쪽 아래(위쪽은 코드 글자와 겹침)
+        if (fermata) FermataMark(Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = if (style == BoxStyle.STRIP) 10.dp else 4.dp))
         if (style == BoxStyle.CLASSIC) {
             Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("$bar", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
@@ -161,6 +178,15 @@ private fun BarCell(bar: Int, player: Player, cueName: String?, style: BoxStyle,
             }
         }
     }
+}
+
+/** 페르마타 𝄐. 기기 글꼴에 없을 수 있어 그려서 표시 */
+@Composable
+private fun FermataMark(modifier: Modifier = Modifier) = Canvas(modifier.size(22.dp, 13.dp)) {
+    val color = Color(0xFF7D3BBF)
+    val sw = 2.5.dp.toPx()
+    drawArc(color, 180f, 180f, false, Offset(sw / 2, sw / 2), Size(size.width - sw, (size.height - sw) * 2), style = Stroke(sw, cap = StrokeCap.Round))
+    drawCircle(color, 2.3.dp.toPx(), Offset(size.width / 2, size.height - 2.5.dp.toPx()))
 }
 
 private object Cancelled
@@ -218,6 +244,7 @@ private fun GridCell(song: Song, bar: Int, player: Player) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("$bar", fontSize = 11.sp, color = Color.Gray, modifier = Modifier.width(22.dp))
-        Text(chords, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.fillMaxWidth())
+        Text(chords, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
+        if (song.fermatas?.any { it.bar == bar } == true) FermataMark()
     }
 }
