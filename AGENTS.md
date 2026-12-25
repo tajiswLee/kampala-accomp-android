@@ -15,12 +15,12 @@
 - `tools/measure/`: 맥에서 engine.c를 FluidSynth 맥판(brew, 같은 2.6.3)으로 오프라인 렌더해 재는 도구(소리 안 남). `calibrate.py`가 음원 44개 크기를 맥 기준값에 맞춰 Gains.kt를 씀
 - 곡 파일 마디 묶음 형식(12/1): `Song.parse`가 `measures: [{n, bar, melody, box}]`를 bars·melody·barBoxes로 풀어 읽음(맥 `Song.decode`와 같은 규칙, n이 1부터 차례대로가 아니면 IllegalArgumentException). 예전 목록 셋 형식도 읽음
 - 악보 그림 읽기(12/1, 0.3): `SongFolder.kt`의 `sameName`이 한글을 NFC로 맞춰 비교(맥 Drive 파일 이름은 자모 분리형 NFD일 수 있음), `decodeScore`가 긴 변 4096px 넘는 그림을 2배씩 줄여 읽음(3874×7038 그림이 안드로이드 그리기 한도를 넘음)
-- `tools/golden/`: 맥 Swift 코드로 기준 음 목록을 뽑는 도구. `tools/golden/make_golden.sh`(맥 저장소를 읽기만 함) → `core/src/test/resources/golden/`
+- `tools/golden/`: 맥 Swift 코드로 기준 음 목록을 뽑는 도구. `tools/golden/make_golden.sh`(맥 저장소를 읽기만 함) → `core/src/test/resources/golden/`. 12/25에 `Fermata.swift`를 함께 컴파일하고 조 올리기(`keyUp`) 시나리오를 넣음
 - `core/src/test/resources/songs/`: 시험용 곡 파일 사본(Drive `songs/`에서 복사). 곡 파일 형식 기준은 Google Drive 프로젝트 폴더의 `score-to-song/SKILL.md`(12/2 맥 저장소에서 옮김)
 
 ## 같은 동작 보장
-- `GoldenTest`: 곡 9개(목록 셋 형식 7 + 마디 묶음 measures 형식 2, `measures_` 접두) × 시나리오(`tools/golden/scenarios.json`)마다 걸음별 음(악기·높이·세기·시작·길이·누름·뗌)이 맥과 같아야 통과
-- 맥 핵심 로직이 바뀌면: 맥 커밋 후 `make_golden.sh` 재실행 → Kotlin을 고쳐 `GoldenTest` 통과. 기준을 뽑은 맥 커밋은 `golden/SOURCE.txt`
+- `GoldenTest`: 곡 12개(12/25: 코드 종류 시험 `chords_시험`, 페르마타 `fermata_찬108` 추가. 진행 86개) × 시나리오(`tools/golden/scenarios.json`)마다 걸음별 음(악기·높이·세기·시작·길이·누름·뗌)이 맥과 같아야 통과
+- 맥 핵심 로직이 바뀌면: 맥 커밋 후 `make_golden.sh` 재실행 → Kotlin을 고쳐 `GoldenTest` 통과. 기준을 뽑은 맥 커밋은 `golden/SOURCE.txt`(지금은 "68ad93b + 커밋 전 변경(12/25)" = 맥 커밋 `897dcdf`의 코드)
 - 사람처럼 흔들기(±6ms·세기 ±6), 멜로디 켜면 피아노 -12, "없음" 악기 빼기, 예약 시각은 재생기(A2)에서 맥 Player와 같게
 
 ## 소리 측정(11/28)
@@ -40,6 +40,7 @@
 
 ## 주의
 - 단축키(`MainScreen.kt`의 `onPreviewKeyEvent`): 키 번호 계산은 `nativeKeyCode`로 한다(`Key.keyCode`는 실제 번호가 위 32비트에 있어 빼서 Int로 바꾸면 늘 0). 앱이 안 쓰는 키는 반드시 `false`를 돌려줘야 음량 버튼 등이 시스템으로 넘어감. 단축키를 고치면 `adb shell input keyevent 24`(음량 +)·`25`(음량 −)를 재생 중에 눌러 확인
+- 스페이스·페달 키(12/25): 화면을 누른 뒤 첫 키를 시스템이 삼켜 `onPreviewKeyEvent`까지 오지 않음 → `MainActivity`의 `KeyFrame`이 `dispatchKeyEventPreIme`에서 먼저 받음. 단축키를 고치면 화면을 한 번 누른 직후의 첫 키도 시험
 - 고른 폴더의 sf2는 `fd:N`(앱이 연 파일 번호)으로 소리 엔진에 넘기고, engine.c의 바꿔 끼운 파일 읽기(pread)가 그대로 읽는다. `/proc/self/fd/N` 경로로 다시 열게 하면 큰 sf2(MuseScore·TOH)의 샘플을 나중에 읽을 때 막혀 **무음**(11/29 탭에서 확인). 연 파일은 앱이 끝날 때까지 닫지 않음(번호가 다시 쓰이면 엔진이 같은 경로를 이미 읽은 음원으로 착각)
 - adb로 넣은 공유 저장소 파일은 미디어 색인에 없으면 폴더 고르는 창에 안 보임 → `adb shell content call --method scan_volume --uri content://media --arg external_primary`
 - Download 폴더 자체는 안드로이드가 고르지 못하게 막음(하위 폴더만). 곡 폴더·음원 폴더 고르는 창은 각각 Download/kampala-songs, Download/kampala-SoundBanks에서 열림
@@ -50,16 +51,21 @@
 - TOH 음원은 개인·비상업 전용, APK에 넣지 않는다
 
 ## 진행 상황
+- 1.0(12/25, 커밋 `0ff7e13`, versionCode 10): 맥 `897dcdf`의 연주·예배 기능을 옮김
+  - core: `Fermata.kt`(holds·Hold.apply), `TapTempo.kt`, `ScoreLayout.kt`(악보 맞춤 3가지, 두 단으로 나눌 빈 줄 찾기), `Chord`(종류 확대·`handIntervals`), `Song`(fermatas, 열 때 점검, `countInBeats`, `withValue`로 값 하나만 저장), `Conductor.nextSectionBar`, `Sequencer`(조 올리기·필인 기록), `Scheduler`(pause·resume·catchUp·requestChanged·raiseKey·muteMelody)
+  - app: 재생/일시 정지와 정지 버튼, 조 올리기, 탭 템포, `Setlist.kt`(세트리스트·페달 동작·예배 전 점검), 예배 모드, 악보 맞춤, 페르마타 표시, 연주 중 다른 곡 열기·뒤로 가기 확인, 연주 중 화면 켜 둠
+  - 확인: `:core:test` 통과(GoldenTest 맥과 같음, 새 시험 `UpdateTest` 12개), 정식 APK → Drive `android-apk/kampala-반주앱-1.0.apk`. 에뮬레이터(탭·휴대폰 크기)에서 0.9 위에 덮어 설치, 재생·일시 정지·페달 키·조 올리기·세트리스트·점검·예배 모드·두 단 보기. 소리 엔진은 안 바꿔 크기는 다시 재지 않음. **실제 기기·블루투스 페달·청취는 확인 전**
+- 0.9(12/16, 커밋 `0a5f7ce`, versionCode 9): 새 기본 건반 「Salamander 그랜드 (sfz)」. sfz 채널은 sfizz 1.2.3(`app/src/main/cpp/lib/`, `tools/sfizz/build_sfizz.sh`)으로 렌더, 잔향은 `reverb.h`. 고른 폴더의 샘플은 `sfz_files.c`가 fopen·stat·lstat을 바꿔 끼워 파일 번호로 읽음. YDP를 쓰던 기기는 새 음원이 폴더에 있을 때 한 번만 바꿈. 건반 0.310으로 맞춤. **실제 기기·청취 확인 전**
 - 0.8(12/15, 커밋 `456d530`, versionCode 8): 곡을 연 뒤 음량 버튼을 누르면 음량은 안 바뀌고 첫 구간으로 이동(정지 중이면 재생 시작)하던 문제와, 숫자 키 2~9가 모두 첫 구간으로 가던 문제 수정. 원인은 `MainScreen.kt` 단축키의 숫자 키 계산(아래 주의). 0.7까지의 버전에 있음(코드는 `423b64a`부터, 눌러 확인한 것은 0.7)
   - 확인: `:core:test` 24개 통과, 정식 APK v2 서명(0.7과 같은 인증서) → Drive `android-apk/kampala-반주앱-0.8.apk`. 에뮬레이터에서 정식 0.7 위에 덮어 설치(곡 폴더 설정 유지), 정지·재생 중 음량 버튼은 기기 음량만 바꿈, 숫자 1~4는 각 구간으로, 없는 구간 번호는 무시. **실제 기기 설치는 확인 전**
-- 0.7(12/12, 커밋 `0286b6e`, versionCode 7): 맥 `b40e307`(템포 −/+·템포 저장)·`9b842b5`(새 화면 A안)를 옮김. 맥 핵심 로직(AccompCore)은 `a606aa4` 뒤로 안 바뀌어 기준 음 목록은 다시 뽑지 않음
+- 0.7(12/12, 커밋 `0286b6e`, versionCode 7): 맥 `c179921`(템포 −/+·템포 저장)·`3cfcf4d`(새 화면 A안)를 옮김. 맥 핵심 로직(AccompCore)은 `bab4b8b` 뒤로 안 바뀌어 기준 음 목록은 다시 뽑지 않음
   - 템포: 툴바 − / +(40~160)와 인스펙터 슬라이더는 재생 템포만 바꿈. 「템포 저장」(Ctrl/Meta+S)만 곡 파일에 씀(`savedTempo`, 알림 "템포 N 저장함"). 조옮김·인트로 저장 때는 `savedTempo`를 씀(재생 템포가 새어 들어가지 않게). 단축키 `]` `[`로 ±1
   - 화면: 툴바(☰ 곡 목록, 제목·조·마디 수, ▶/■, 엔딩, 구간 반복, 예약 취소, 반주 세기 ∨∧, 템포, ⚙, 패널 ▸), 곡 목록(230dp, 곡 폴더…·↻), 구간 줄(FilterChip, 재생 중 구간 강조, 이동 시점), 상태 줄(위치·주황 예약·알림), 인스펙터(310dp: 반주법·템포·가이드 멜로디·곡·악기·화면), `PrefsDialog`(곡 폴더·악기 라이브러리·설정 한 벌), `DynamicsHelpDialog`(비교표)
   - 마디 칸 모양 `BoxStyle`: CLASSIC·THIN(기본)·CORNER·STRIP·TILE. 맥 소문자 이름과도 맞음(`of`가 대소문자 무시). 설정 한 벌 `AppSettings.boxStyle`(예전 저장본엔 없음 → null), 기기 저장 키 "boxStyle"
   - 곡 목록은 `MainActivity.onResume`마다 다시 읽음(`resumed` 값). 곡을 열 때 재생을 멈추고, 악보 그림이 없으면 "악보 그림(…)을 찾지 못했습니다"
   - 확인: `:core:test` 24개 통과, 정식 APK(약 60MB, v2 서명 검증) → Drive `android-apk/kampala-반주앱-0.7.apk`. 에뮬레이터에서 템포 +·저장(곡 파일 `"tempo": 79`), 반주 세기, 재생·이동 예약·구간 강조, 재생 중 조옮김 막힘, 설정 창·설명 창·칸 모양 5가지, 회전 때 패널 규칙, 실제 폴더(Download/kampala-songs) 고르기·곡 목록. **실제 기기 설치·소리·키보드 단축키는 확인 전**
   - 빌드 환경(12/12): Android Studio 재설치(내장 JDK의 `bin/java`가 없어져 있었음, 원인 모름). 이 맥에 `timeout` 명령이 없어 에뮬레이터 부팅은 `sys.boot_completed` 반복 확인
-- 시작 지점 쉼표 건너뛰기(12/2, 0.6, 맥 `a606aa4`와 같은 동작): 시작 지점(cues)은 beat 1이어도 늘 부분 마디(`Step.Partial`)로 시작하고, 그 박 뒤 첫 음까지의 쉼표를 건너뜀(`Song.leadingRest`). 시작 지점으로 넘어가기로 정해진 마디(`Conductor.willJumpToCueAfterCurrent`)는 끝 쉼표(`Song.trailingRest`)만큼 일찍 끊음(`Scheduler.cutTail`: 끊는 곳 20ms 앞에 울리던 음을 떼고 그 뒤 누름은 버림). 카운트인은 시작 박 수만큼. `Sequencer.Step.beats`는 Double. 시험 24개 통과(새 시험 `cueSkipsRests`·`schedulerCutsTailBeforeCue`, 기준 음 목록에 「그가 오신 이유」 추가 — 기존 곡 기준 목록은 바뀌지 않음). 기준 음 목록은 맥 커밋 `a606aa4`에서 뽑음. 실제 기기 청취 전
+- 시작 지점 쉼표 건너뛰기(12/2, 0.6, 맥 `bab4b8b`와 같은 동작): 시작 지점(cues)은 beat 1이어도 늘 부분 마디(`Step.Partial`)로 시작하고, 그 박 뒤 첫 음까지의 쉼표를 건너뜀(`Song.leadingRest`). 시작 지점으로 넘어가기로 정해진 마디(`Conductor.willJumpToCueAfterCurrent`)는 끝 쉼표(`Song.trailingRest`)만큼 일찍 끊음(`Scheduler.cutTail`: 끊는 곳 20ms 앞에 울리던 음을 떼고 그 뒤 누름은 버림). 카운트인은 시작 박 수만큼. `Sequencer.Step.beats`는 Double. 시험 24개 통과(새 시험 `cueSkipsRests`·`schedulerCutsTailBeforeCue`, 기준 음 목록에 「그가 오신 이유」 추가 — 기존 곡 기준 목록은 바뀌지 않음). 기준 음 목록은 맥 커밋 `bab4b8b`에서 뽑음. 실제 기기 청취 전
 - 아이콘(11/29): 맥 assets/AppIcon.png(A안)에서 뽑은 적응형 아이콘(배경 그라데이션 `res/drawable/ic_launcher_background.xml`, 앞층·단색 `res/drawable-nodpi/ic_launcher_foreground.png`). 앱 이름은 맥과 같은 kampala-반주앱
 - A5(11/29): 정식 APK(`./gradlew :app:assembleRelease` → `app/build/outputs/apk/release/app-release.apk`, 약 60MB, APK 서명 v2). 서명 키 `release-key/`(git 제외, **이 맥에만 — 잃으면 같은 앱으로 업데이트 못 하고 지웠다 다시 설치**, 다른 곳에 따로 보관 권장). 시험용 실행 인자·크기 로그는 디버그 빌드에서만. 탭의 디버그 앱을 지우고 정식 APK 설치(사용자 승인). Google Drive 폴더를 곡 폴더로 고를 수 있음(사용자 확인)
 - A4(11/29): 악기 라이브러리 폴더 고르기(`audio/SoundLibrary.kt`: 앱 내부 기본 폴더 / 고른 폴더를 복사 없이 그 자리에서). 탭 `Download/kampala-SoundBanks`에 맥 음원 폴더 전체(904MB) 넣음, 사용자가 폴더 고름. TOH 콘서트 그랜드 건반으로 재생: 카운트인 뒤 건반 0.337 베이스 0.326 패드 0.088 멜로디 0.217 드럼 0.285, 전체 최대 0.800, 무음 0
